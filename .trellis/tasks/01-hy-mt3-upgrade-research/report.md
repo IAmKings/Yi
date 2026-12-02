@@ -351,10 +351,15 @@ bash libs/llama.kt/scripts/bootstrap.sh
 
 ```bash
 # ① 直接探测预期仓库（最灵敏，命中即发布）
+#    判定规则：HTTP 200 = 仓库存在；HTTP 401 = 不存在
+#    （HF 对未知仓库统一返回 401 Invalid username or password，不泄漏存在性）
+#    必须带 -L：镜像会先给 308 重定向，不跟随的话永远只看到 308
 for org in AngelSlim tencent; do
   for q in 1.25Bit 2Bit; do
-    curl -s -o /dev/null -w "%{http_code} $org/Hy-MT3-1.8B-$q-GGUF\n" \
-      "https://hf-mirror.com/api/models/$org/Hy-MT3-1.8B-$q-GGUF"
+    code=$(curl -sL -o /dev/null -w "%{http_code}" \
+      "https://hf-mirror.com/api/models/$org/Hy-MT3-1.8B-$q-GGUF")
+    if [ "$code" = "200" ]; then echo "✅ 已发布: $org/Hy-MT3-1.8B-$q-GGUF"; \
+    else echo "✗  $org/Hy-MT3-1.8B-$q-GGUF (http=$code)"; fi
   done
 done
 
