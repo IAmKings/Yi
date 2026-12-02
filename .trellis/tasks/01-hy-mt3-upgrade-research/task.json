@@ -1,0 +1,31 @@
+{
+  "id": "01-hy-mt3-upgrade-research",
+  "name": "01-hy-mt3-upgrade-research",
+  "title": "Hy-MT3 升级可行性调研",
+  "description": "Hy 系列重新发布后，评估将内置模型从 Hy-MT2-1.8B-1.25Bit 迁移到 Hy-MT3 的可行性与代价",
+  "status": "completed",
+  "dev_type": "docs",
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "kuluoluo",
+  "assignee": "kuluoluo",
+  "createdAt": "2026-12-02",
+  "completedAt": "2026-12-02",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "app/src/main/java/com/yi/app/download/ModelRepository.kt",
+    "app/src/main/java/com/yi/app/engine/Languages.kt",
+    "app/src/main/java/com/yi/app/engine/TranslationEngine.kt",
+    "libs/llama.kt/patches/0003-stq1_0-support.patch"
+  ],
+  "notes": "结论：暂不升级。Hy-MT3 无 1.25bit 量化版，官方最小 Q4_K_M 为 1286MB（现状 2.92 倍），端侧不可接受。架构与 Hy-MT2 完全一致，未来官方放出极限量化后升级成本很低。详见 report.md",
+  "meta": {}
+}
