@@ -26,6 +26,6 @@
     "app/src/main/java/com/yi/app/engine/TranslationEngine.kt",
     "libs/llama.kt/patches/0003-stq1_0-support.patch"
   ],
-  "notes": "结论：暂不升级。Hy-MT3 无 1.25bit 量化版，官方最小 Q4_K_M 为 1286MB（现状 2.92 倍），端侧不可接受。架构与 Hy-MT2 完全一致，未来官方放出极限量化后升级成本很低。详见 report.md",
+  "notes": "结论：暂不升级，等官方 AngelSlim 版 1.25bit。官方于 2026-11-26 在 HF Discussion #1 承诺『预计下周发布 Hy-MT3-1.8B 2bit 与 1.25bit gguf』。自研量化路线已被实测证伪（STQ1_0 对 1.8B 必须 QAT，PTQ 产出乱码）。架构与 chat template 与 Hy-MT2 完全一致，发布后属纯权重替换。监测目标须为 AngelSlim 组织而非 tencent。详见 report.md v2",
   "meta": {}
 }
