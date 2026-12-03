@@ -1,0 +1,111 @@
+name: Publish model manifest
+
+# 模型清单走独立 Release（tag `models-v1`），和应用版本解耦：
+# 换模型、加镜像、调整清单都不需要重新发 APK。
+#
+# 客户端硬编码的是这个地址（ModelShelfInstaller.kt 的 YiModel.MANIFEST_URL）：
+#   https://github.com/<repo>/releases/download/models-v1/manifest.json
+# 所以资产名必须恰好是 `manifest.json`。
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - 'models/**/manifest.json'
+      - '.github/workflows/models.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Publish manifest.json
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate manifest
+        id: find
+        run: |
+          SRC="models/hy-mt2-1.8b-1.25bit/1/manifest.json"
+          if [ ! -f "$SRC" ]; then
+            echo "::error::$SRC 不存在"
+            exit 1
+          fi
+          echo "src=$SRC" >> $GITHUB_OUTPUT
+
+      # 清单本身的自洽性：schemaVersion、文件字段、entry 必须指向 files 里的某一项
+      - name: Validate manifest shape
+        run: |
+          python3 - "${{ steps.find.outputs.src }}" <<'PY'
+          import json, sys, re
+          p = sys.argv[1]
+          d = json.load(open(p, encoding="utf-8"))
+          assert d.get("schemaVersion") == 1, d.get("schemaVersion")
+          mid = d.get("modelId"); assert isinstance(mid, str) and mid, "modelId"
+          assert isinstance(d.get("compatVersion"), int), "compatVersion"
+          files = d.get("files"); assert isinstance(files, list) and files, "files"
+          total = 0
+          for f in files:
+              assert isinstance(f.get("path"), str) and f["path"], "path"
+              assert isinstance(f.get("size"), int) and f["size"] > 0, f["path"]
+              assert re.fullmatch(r"[0-9a-f]{64}", f.get("sha256", "")), f["path"]
+              urls = f.get("urls") or ([f["url"]] if f.get("url") else [])
+              assert urls, f"{f['path']} 缺少 url/urls"
+              for u in urls:
+                  assert u.startswith("https://"), f"{f['path']} 非 https: {u}"
+              total += f["size"]
+          if "totalBytes" in d:
+              assert d["totalBytes"] == total, (d["totalBytes"], total)
+          entry = d.get("entry")
+          if entry:
+              assert any(f["path"] == entry for f in files), f"entry {entry} 不在 files 中"
+          print(f"OK modelId={mid} files={len(files)} totalBytes={total} entry={entry}")
+          PY
+
+      - name: Verify the hosted digest matches the app constant
+        run: |
+          # 清单的 contentId 会被客户端与 YiModel.PACKAGE_DIGEST 逐字比对，
+          # 不一致会直接 Failed，所以在这里提前拦。
+          python3 - "${{ steps.find.outputs.src }}" app/src/main/java/com/yi/app/download/ModelShelfInstaller.kt <<'PY'
+          import json, sys, hashlib, re
+          manifest, kt = sys.argv[1], sys.argv[2]
+          d = json.load(open(manifest, encoding="utf-8"))
+          ordered = sorted(d["files"], key=lambda f: f["path"])
+          payload = [{"path": f["path"], "sha256": f["sha256"], "size": f["size"]} for f in ordered]
+          canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+          digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+          src = open(kt, encoding="utf-8").read()
+          m = re.search(r'PACKAGE_DIGEST\s*=\s*"([0-9a-f]{64})"', src)
+          assert m, "ModelShelfInstaller.kt 里找不到 PACKAGE_DIGEST"
+          declared = m.group(1)
+          print(f"manifest contentId = {digest}")
+          print(f"app PACKAGE_DIGEST = {declared}")
+          if digest != declared:
+              print("::error::清单 contentId 与客户端 PACKAGE_DIGEST 不一致，客户端会拒绝该模型")
+              sys.exit(1)
+          print("OK 一致")
+          PY
+
+      - name: Ensure models-v1 release exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view models-v1 >/dev/null 2>&1; then
+            gh release create models-v1 \
+              --title "模型清单" \
+              --notes "ModelShelf 清单托管。客户端固定从 \`models-v1\` 的 \`manifest.json\` 资产读取，资产名不可改。
+
+当前模型：Hy-MT2-1.8B-1.25bit-v2（461,860,800 字节，id \`hy-mt2-1.8b-1.25bit\`）。"
+          fi
+
+      - name: Upload manifest.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload models-v1 "${{ steps.find.outputs.src }}#manifest.json" --clobber
+
+      - name: Show resulting asset URL
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view models-v1 --json assets --jq '.assets[] | "\(.name)\t\(.size)\t\(.url)"'

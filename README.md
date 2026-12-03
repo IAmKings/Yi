@@ -1,14 +1,16 @@
 # 譯 — Android 纯离线翻译（Compose + llama.kt + Hy-MT2-1.8B @ 1.25-bit）
 
 **譯** 是一台装进口袋的离线翻译机：模型三句不离手，翻译全程不经云端。
-底层是 [tencent/Hy-MT2-1.8B-1.25Bit-GGUF](https://huggingface.co/tencent/Hy-MT2-1.8B-1.25Bit-GGUF)
+底层是 [AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF](https://huggingface.co/AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF)
 ——腾讯 Hunyuan「快思考」翻译模型家族的 1.8B 版本，经 AngelSlim **Sherry 1.25-bit
-（STQ1_0, 1.3125 bpw）极限量化后单文件仅 440MB**：
+（STQ1_0, 1.3125 bpw）极限量化后单文件仅 440MB**。自 0.2.0 起用 `v2` 权重：
 
 | 项目 | 值 |
 | --- | --- |
-| 模型文件 | `Hy-MT2-1.8B-1.25Bit.gguf` · 461,860,800 bytes |
-| SHA-256 | `cc497fe8f033b52b3b8b00a7669e9661435432f9d4cd43f7ed24400c01507a93` |
+| 模型文件 | `Hy-MT2-1.8B-1.25bit-v2.gguf` · 461,860,800 bytes |
+| SHA-256 | `13a33fc4f72d5c92c439a65fd343696de4ccd0485bca84de2712bc0d8cc4e773` |
+| 内容指纹 | `d138cfceceaf791ba80c2e98965a90bf9a38591f06a6f9bd449450ae65901784`（ModelShelf packageDigest；改权重必须同步 code 常量） |
+| 模型清单 | [`models-v1` Release](https://github.com/IAmKings/Yi/releases/download/models-v1/manifest.json) · 应用内 ModelShelf 按此下载 |
 | 推理引擎 | [llama.kt](https://github.com/hokanosekai/llama.kt)（LLM 运行时为 llama.cpp，git submodule 绑定） |
 | 后端 | CPU（arm64-v8a，钉大核），minSdk 29 / targetSdk 36 |
 | UI | Jetpack Compose · Material 3 · 深海靛蓝主题（indigo × sky blue） |
@@ -19,11 +21,17 @@
 ## 功能总览
 
 - **完全离线翻译**：模型与推理全部在本地完成，不联网（仅首次模型下载需要网络）。
+- **模型由 ModelShelf 托管**：清单驱动的内容寻址下载 / 续传 / 校验 / 删除，
+  换模型只改清单不用重发 APK；存储走 AppPrivate，`nativePath()` 给出真实路径，
+  不额外拷贝 440MB。
+- **应用内更新由 ReleaseKite 负责**：检查 / 下载 / 校验 / 拉起安装器，
+  APK 资产名 `yi-<versionName>-<sha7>-release-signed.apk`。
 - **模型目录优先加载**：首启优先让你选一个本地目录（SAF），找到 `.gguf` 即
   （可选复制）加载；目录里没有才走 Wi-Fi 首启下载，支持断点续传与 SHA-256 校验。
 - **流式生成 UI**：源语言/目标语言实时切换 + `⇄` 交换 + 「自动检测」源（含
   `识别为：xx` 的实时提示）；译文边生成边上屏。
-- **历史（Room）**：最近 50 条会话自动入库，支持回填、单条删除、清空。
+- **历史**：最近 50 条会话持久化到 `filesDir/history.json`（原子替换写入），
+  支持回填、单条删除、清空。
 - **会话语义**：原文与译文成对保存（DataStore 快照），跨进程冷启动仍恢复；
   编辑原文即作废旧译文。
 - **设置面板**：temperature / max tokens / 上下文长度（2k/4k/8k/16k，改 ctx
@@ -50,14 +58,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 | 项 | 值 |
 | --- | --- |
-| JDK | 21+（本项目实测 JDK 25 + Gradle 9.2.1 可用） |
-| AGP / Kotlin | 8.13.0 / 2.2.20 |
-| NDK / SDK | r27.2+ / android-36 |
+| JDK | 21+（本项目用 Android Studio JBR 21.0.10；JDK 25 未在 AGP 9 + Gradle 9.9.2 下验证） |
+| AGP / Gradle | 9.5.2 / 9.9.2 |
+| Kotlin | 2.4.21（AGP 9 内置；Android 模块**不要**再 apply `org.jetbrains.kotlin.android`） |
+| NDK / SDK | r27.2 / android-37.1（`compileSdk = 37` + `compileSdkMinor = 1`） |
 | ABI | arm64-v8a only |
-| KSP | 2.2.20-2.0.4（须与 Kotlin 版本配对，见 Retrofit 分析） |
 
-模型不入 APK：首启从目录/HuggingFace 下载到 `filesDir`（可用 Wi-Fi 下载），
-通过 SHA-256 校验后即完全离线可用。桌面副本亦已下载校验（`.dsh/models/`）。
+模型不入 APK：首启由 ModelShelf 按清单下载（HF 直连 + hf-mirror 双源），
+校验 `sha256` 后即可完全离线使用；也可以从 SAF 目录导入自己的权重。
+Release 只发瘦包，debug APK（未 strip，~196MB）仅本地构建用。
 
 ---
 
@@ -111,9 +120,9 @@ app/
 ├─ engine/   # TranslationEngine（load/translate/cancel/unload）
 │            #   + TranslationPrompts（纯函数，host JVM 可测；指令格式见 spec）+
 │            #   Languages（33+ 语种清单 + detectSource 脚本启发式）
-├─ download/ # DownloadWorker（WorkManager：stream → .part → SHA-256 → rename）
+├─ download/  # ModelShelfInstaller（ModelShelf：清单 → 内容寻址 → nativePath）
 │            #   + ModelRepository（DataStore 登记）/ LocalModelSource（SAF 目录源）
-├─ history/  # HistoryDatabase · TranslationRecord · HistoryDao（Room）
+├─ history/   # HistoryStore（单文件 JSON，原子替换）
 ├─ settings/ # SettingsRepository（DataStore：语对/temperature/maxTokens/ctx/镜像）
 └── ui/      # MainScreen / MainViewModel / interpreter UI（Compose M3）
 libs/llama.kt/  # git submodule；patches/0001-0003 自定义补丁

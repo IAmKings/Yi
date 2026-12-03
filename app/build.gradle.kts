@@ -13,6 +13,10 @@ android {
     compileSdk = 37
     compileSdkMinor = 1
 
+    // 与 llama-kt 保持一致；app 模块不声明 ndkVersion 时 AGP 找不到 llvm-strip，
+    // 会把 162MB 未 strip 的 libllamakt.so 原样打进 release 包。
+    ndkVersion = "27.2.12479018"
+
     defaultConfig {
         applicationId = "com.yi.translator"
         minSdk = 29

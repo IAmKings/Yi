@@ -240,12 +240,34 @@ class TranslationViewModel(
                 total,
             )
         }.onSuccess {
+            dropLegacyWeights()
             activeModelPath = installer.installedPath()
             tryLoad()
         }.onFailure {
             _engineState.value = EngineUiState.DownloadFailed(
                 it.message ?: it.javaClass.simpleName,
             )
+        }
+    }
+
+    /**
+     * v1 → v2 迁移。
+     *
+     * 0.1.x 把权重下载到 `filesDir/models/<id>/`，现在改用 ModelShelf 管理（文件在
+     * 它自己的私有目录里）。旧文件留着就是同一台设备两份 440MB，而且
+     * [resolveModelPath] 的兜底逻辑还会摸回旧文件——装好新权重就把它删掉，
+     * 并清掉 DataStore 里的旧登记。
+     *
+     * 只删"我们自己下载的那一份"，用户通过目录导入的权重不动。
+     */
+    private suspend fun dropLegacyWeights() {
+        runCatching {
+            val legacy = models.modelFile(spec)
+            if (legacy.isFile && legacy.length() > 0) {
+                legacy.delete()
+                legacy.parentFile?.takeIf { it.listFiles().isNullOrEmpty() }?.delete()
+            }
+            models.markUninstalled(spec.id)
         }
     }
 

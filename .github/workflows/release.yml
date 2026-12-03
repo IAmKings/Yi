@@ -1,14 +1,18 @@
 name: Release
 
-# 推 `v*` tag 时触发：release debug + signed release APK 到 GitHub Release。
-# 正常 push 在 ci.yml 完成。
+# 推 `v*` tag 时触发：构建签名 release APK，按 ReleaseKite 的资产契约命名后发布。
+# 正常 push 在 ci.yml 完成；模型清单在 models.yml 完成。
+#
+# ReleaseKite 资产契约（客户端 YiApp 的 apkAssetPattern 依赖它）：
+#   yi-<versionName>-<sha7>-release-signed.apk
+# 同一个 Release 里必须恰好命中一个，否则客户端判定 IncompleteRelease。
 on:
   push:
     tags:
       - 'v*'
 
 permissions:
-  contents: write   # create GitHub Release
+  contents: write
 
 jobs:
   release:
@@ -26,12 +30,10 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Install build toolchain (cmake / ninja / glslc)
+      - name: Install build toolchain (cmake / ninja)
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build
-          ND=$(ls $ANDROID_HOME/ndk | head -1)
-          echo "$ANDROID_HOME/ndk/$ND/shader-tools/$ND" >> $GITHUB_PATH
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -40,6 +42,7 @@ jobs:
       - name: Install NDK 27.2 (matches llama-kt pinned ndkVersion)
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" >/dev/null 2>&1 || true
 
+      # glslc 在 NDK 的 shader-tools/<host-arch> 下，不是版本号目录
       - name: Put glslc (NDK shader-tools) on PATH
         run: echo "$ANDROID_HOME/ndk/27.2.12479018/shader-tools/linux-x86_64" >> $GITHUB_PATH
 
@@ -52,13 +55,21 @@ jobs:
       - name: Unit tests
         run: ./gradlew :app:testDebugUnitTest --console=plain
 
-      # Debug APK：不需要 keystore（对内 distribution）
-      - name: Assemble debug APK
-        run: ./gradlew :app:assembleDebug --console=plain
+      # tag 必须等于 "v" + versionName。ReleaseKite 用 tag 作为版本标识，
+      # 二者不一致会导致客户端拉到无法安装的包。
+      - name: Validate tag matches versionName
+        run: |
+          VN=$(grep -oE 'versionName *= *"[^"]+"' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VC=$(grep -oE 'versionCode *= *[0-9]+' app/build.gradle.kts | head -1 | sed -E 's/.*= *([0-9]+).*/\1/')
+          echo "versionName=$VN versionCode=$VC tag=${GITHUB_REF_NAME}"
+          if [ -z "$VN" ]; then echo "::error::无法从 app/build.gradle.kts 解析 versionName"; exit 1; fi
+          if [ "v$VN" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} 与 versionName $VN 不匹配，应为 v$VN"
+            exit 1
+          fi
 
-      # Signed release APK：keystore 从 secrets 注入，一次生成 base64 上传到仓库 secret
-      #   YI_KEYSTORE_BASE64     keystore 文件 base64
-      #   YI_STORE_PASS / YI_KEY_PASS / YI_KEY_ALIAS
+      # 签名：keystore 从 secrets 注入
+      #   YI_KEYSTORE_BASE64 / YI_STORE_PASS / YI_KEY_PASS / YI_KEY_ALIAS
       - name: Restore signing config (keystore from secrets)
         env:
           YI_KEYSTORE_BASE64: ${{ secrets.YI_KEYSTORE_BASE64 }}
@@ -67,7 +78,7 @@ jobs:
           if [ -n "$YI_KEYSTORE_BASE64" ]; then
             echo "$YI_KEYSTORE_BASE64" | base64 -d > keystore/yi-release.keystore
           else
-            # 无 secret 配置时生成一个 CI 临时签名（不覆盖本地密钥库）
+            echo "::warning::未配置 YI_KEYSTORE_BASE64，使用 CI 临时签名（升级安装会失败，仅用于冒烟）"
             keytool -genkeypair -keystore keystore/yi-release.keystore -alias yi \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass yi-translator-2026 -keypass yi-translator-2026 \
@@ -81,10 +92,26 @@ jobs:
           YI_KEY_ALIAS: ${{ secrets.YI_KEY_ALIAS }}
         run: ./gradlew :app:assembleRelease --console=plain
 
-      - name: Verify release signature
+      - name: Verify signature & stage ReleaseKite-named asset
+        id: stage
         run: |
-          BT=$ANDROID_HOME/build-tools/36.0.0
-          "$BT/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk || true
+          VN=$(grep -oE 'versionName *= *"[^"]+"' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          SHA7="${GITHUB_SHA:0:7}"
+          NAME="yi-${VN}-${SHA7}-release-signed.apk"
+          SRC="app/build/outputs/apk/release/app-release.apk"
+
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          "$BT/apksigner" verify --print-certs "$SRC"
+          # 自签名 APK 必须带 v2/v3 签名块，否则 Android 12+ 拒绝安装
+          "$BT/apksigner" verify --min-sdk-version 29 "$SRC"
+
+          mkdir -p dist
+          cp "$SRC" "dist/$NAME"
+          ( cd dist && shasum -a 256 "$NAME" > "$NAME.sha256" 2>/dev/null || sha256sum "$NAME" > "$NAME.sha256" )
+
+          echo "name=$NAME" >> $GITHUB_OUTPUT
+          echo "size=$(stat -c%s "dist/$NAME" 2>/dev/null || stat -f%z "dist/$NAME")" >> $GITHUB_OUTPUT
+          ls -lh dist
 
       - name: Extract version/tag info
         id: meta
@@ -93,17 +120,27 @@ jobs:
           echo "tag=$TAG" >> $GITHUB_OUTPUT
 
           # changelog：从 CHANGELOG.md 抽出当前 tag 的整段正文（无对应段时 fallback 链接）
-          AWK='/^##? \['
-          { awk -v t="$TAG" '
+          awk -v t="$TAG" '
               BEGIN{in_sec=0}
               /^##?[ 	]*\[[^\]]+\]/{
-                if (in_sec==1) exit;             # 下一个 section 开始则停
+                if (in_sec==1) exit;
                 if (index($0, "[Unreleased]")>0 || index($0, t)>0) in_sec=1;
               }
               in_sec==1{ if ($0 !~ /^##?[ 	]*\[/) print }
-          ' CHANGELOG.md ; } > body.md
+          ' CHANGELOG.md > body.md
           if [ ! -s body.md ]; then
             echo "* 本次 tag $TAG 的变更详见 [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/main/CHANGELOG.md)。" > body.md
+          fi
+
+          MODEL_MANIFEST="models/hy-mt2-1.8b-1.25bit/1/manifest.json"
+          if [ -f "$MODEL_MANIFEST" ]; then
+            {
+              echo
+              echo "---"
+              echo
+              echo "本版本 APK 不含模型权重。首次启动后由应用内 ModelShelf 按清单下载；"
+              echo "清单地址：\`https://github.com/${GITHUB_REPOSITORY}/releases/download/models-v1/manifest.json\`"
+            } >> body.md
           fi
           echo "body_fname=body.md" >> $GITHUB_OUTPUT
 
@@ -115,5 +152,5 @@ jobs:
           body_path: ${{ steps.meta.outputs.body_fname }}
           fail_on_unmatched_files: true
           files: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/release/app-release.apk
+            dist/${{ steps.stage.outputs.name }}
+            dist/${{ steps.stage.outputs.name }}.sha256
