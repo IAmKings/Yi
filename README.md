@@ -3,13 +3,16 @@
 **譯** 是一台装进口袋的离线翻译机：模型三句不离手，翻译全程不经云端。
 底层是 [AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF](https://huggingface.co/AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF)
 ——腾讯 Hunyuan「快思考」翻译模型家族的 1.8B 版本，经 AngelSlim **Sherry 1.25-bit
-（STQ1_0, 1.3125 bpw）极限量化后单文件仅 440MB**。自 0.2.0 起用 `v2` 权重：
+（STQ1_0, 1.3125 bpw）极限量化后单文件仅 440MB**。
+同期发布的 `v2` 权重（`Hy-MT2-1.8B-1.25bit-v2.gguf`）容器几何与 v1 完全相同，
+但把张量类型号从 42 改成了 **40**，当前 vendored llama.kt 尚未注册该类型号，
+**0.2.0 仍用 v1**，详见文末「v2 权重为什么还没启用」：
 
 | 项目 | 值 |
 | --- | --- |
-| 模型文件 | `Hy-MT2-1.8B-1.25bit-v2.gguf` · 461,860,800 bytes |
-| SHA-256 | `13a33fc4f72d5c92c439a65fd343696de4ccd0485bca84de2712bc0d8cc4e773` |
-| 内容指纹 | `d138cfceceaf791ba80c2e98965a90bf9a38591f06a6f9bd449450ae65901784`（ModelShelf packageDigest；改权重必须同步 code 常量） |
+| 模型文件 | `Hy-MT2-1.8B-1.25Bit.gguf` · 461,860,800 bytes |
+| SHA-256 | `cc497fe8f033b52b3b8b00a7669e9661435432f9d4cd43f7ed24400c01507a93` |
+| 内容指纹 | `a53bbbef38cb0ecc02d6611a09a385d206498a8eff83de9d99bc8413545e298f`（ModelShelf packageDigest；改权重必须同步 code 常量） |
 | 模型清单 | [`models-v1` Release](https://github.com/IAmKings/Yi/releases/download/models-v1/manifest.json) · 应用内 ModelShelf 按此下载 |
 | 推理引擎 | [llama.kt](https://github.com/hokanosekai/llama.kt)（LLM 运行时为 llama.cpp，git submodule 绑定） |
 | 后端 | CPU（arm64-v8a，钉大核），minSdk 29 / targetSdk 36 |
@@ -174,3 +177,34 @@ token 数，超限直接返回"输入过长"提示（不静默截断源文，避
   （patch 0003 为 deliberate vendored patch，bootstrap 断言其可应用）。
 - 桌面 icon 使用 macOS 系统字体 Songti（苹果用户字体，仅 ARM Mac 生成工具链，
   期间不需要在设备上分发字体）。
+
+---
+
+## v2 权重为什么还没启用
+
+`AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF` 里的 `Hy-MT2-1.8B-1.25bit-v2.gguf` 与 v1
+同尺寸（461,860,800 字节）、同架构（`hunyuan-dense`，32 层 / 2048 hidden /
+16:4 GQA / vocab 120818），GGUF 头部逐字段比对后只发现两处实质差异：
+
+| 字段 | v1 `Hy-MT2-1.8B-1.25Bit.gguf` | v2 `Hy-MT2-1.8B-1.25bit-v2.gguf` |
+| --- | --- | --- |
+| `general.name` | `HyMT2 1.8B 2bit Stride16` | `HyMT2 1.8B 1.25bit New` |
+| `general.file_type` | 41 | 39 |
+| 量化张量类型号 | **42** ×224 | **40** ×224 |
+| 每 128 元素字节数 | 21（1.3125 bpw） | 21（1.3125 bpw，完全一致） |
+
+块几何一致说明布局大概率没变，但**类型号 40 在 vendored llama.kt 里没有注册**，
+加载会直接失败。上游 llama.cpp 已把 42 占给 `Q2_0`，AngelSlim 因此改号——所以
+这不是笔误，而是必须跟进的上游编号迁移。
+
+启用 v2 需要：
+
+1. 在 `libs/llama.kt/patches/0003-stq1_0-support.patch` 里把 `STQ1_0` 的实现同时
+   注册到 40（`ggml.h` 枚举、`ggml.c` 的 `type_traits`/`type_size`、loader 的
+   ftype 映射、quantize 入口）。
+2. **实测一次推理**确认 40 与 42 的码本/stride 语义相同——块字节数相同不代表
+   量化方案相同（v1 名字里的 `Stride16` 与 v2 的 `New` 就是提示）。
+3. 桌面评测（质量 + 速度）过了再改 `YiModel.ENTRY` / `PACKAGE_DIGEST`，
+   重新生成清单发布到 `models-v1`。
+
+在此之前 `models-v1` 托管的是 v1 清单，客户端拿到的仍是已验证的那份权重。

@@ -8,9 +8,10 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [0.2.0] - 2026-12-04
 ### Changed
-- **模型换成 Hy-MT2-1.8B-1.25bit-v2**（AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF），
-  体积仍是 461,860,800 字节，SHA-256 `13a33fc4…c4e773`。内容指纹（packageDigest）
-  `d138cfceceaf791ba80c2e98965a90bf9a38591f06a6f9bd449450ae65901784`。
+- **模型来源改为 AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF**（原先指向 tencent 镜像仓）。
+  权重仍是 v1（`Hy-MT2-1.8B-1.25Bit.gguf`，SHA-256 `cc497fe8…7a93`），内容指纹
+  `a53bbbef38cb0ecc02d6611a09a385d206498a8eff83de9d99bc8413545e298f`。
+  v2 权重本轮未启用——见下方 Blocks。
 - **模型管理交给 ModelShelf**：下载 / 续传 / 校验 / 删除 / 内容寻址全部由
   `ModelLibrary` 负责，清单走独立 Release `models-v1` 的 `manifest.json`，
   换模型不再需要发 APK。
@@ -34,11 +35,17 @@ versioning follows [SemVer](https://semver.org/).
 - WorkManager：下载进度改由 `ensure()` 回调直接推送。
 
 ### Added
-- v1 → v2 迁移：装好 v2 后自动删除旧版下载目录里的 v1 权重并清掉 DataStore
-  登记，避免同机两份 440MB；用户自己通过目录导入的权重不动。
+- 存量迁移：ModelShelf 装好权重后自动删除 0.1.x 下载目录里的旧文件并清掉
+  DataStore 登记，避免同机两份 440MB；用户自己通过目录导入的权重不动。
 - `.github/workflows/models.yml`：清单变更即校验并发布到 `models-v1`，
   发布前会用与 Kotlin `PackageContentId` 相同的规范化算法重算 contentId，
   与客户端 `PACKAGE_DIGEST` 不一致就直接失败。
+
+### Blocks
+- **Hy-MT2-1.8B-1.25bit-v2 暂不能启用**：v2 与 v1 容器几何完全一致（224 个量化
+  张量都是 21 字节 / 128 元素 = 1.3125 bpw），但把 ggml 张量类型号从 42 改成了
+  40，当前 vendored llama.kt 未注册 40，加载会失败。上游已把 42 占给 `Q2_0`，
+  属编号迁移，需要在 patch 里把 STQ1_0 同时注册到 40 并实测语义一致后再切。
 
 ### Fixed
 - 单元测试从 `kotlin("test")` 切到 JUnit4——AGP 9 内置 Kotlin 不再自动接线，
