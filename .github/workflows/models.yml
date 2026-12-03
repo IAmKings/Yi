@@ -91,13 +91,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view models-v1 >/dev/null 2>&1; then
-            gh release create models-v1 \
-              --title "模型清单" \
-              --notes "ModelShelf 清单托管。客户端固定从 \`models-v1\` 的 \`manifest.json\` 资产读取，资产名不可改。
-
-当前模型：Hy-MT2-1.8B-1.25bit-v2（461,860,800 字节，id \`hy-mt2-1.8b-1.25bit\`）。"
+          if gh release view models-v1 >/dev/null 2>&1; then
+            echo "models-v1 已存在"
+            exit 0
           fi
+          cat > /tmp/notes.md <<'EOF'
+          ModelShelf 清单托管。客户端固定从 `models-v1` 的 `manifest.json` 资产读取，资产名不可改。
+
+          当前模型：Hy-MT2-1.8B-1.25bit-v2（461,860,800 字节，id `hy-mt2-1.8b-1.25bit`，contentId `d138cfce…1784`）。
+          EOF
+          gh release create models-v1 --title "模型清单" --notes-file /tmp/notes.md
 
       - name: Upload manifest.json
         env:
