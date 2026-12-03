@@ -1,23 +1,25 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
+    // AGP 9 内置 Kotlin 支持，Android 模块不再显式应用 org.jetbrains.kotlin.android，
+    // 否则会在应用插件阶段直接失败。
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.ksp)
 }
 
 android {
     namespace = "com.yi.app"
-    compileSdk = 36
+    compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "com.yi.translator"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        // ReleaseKite 要求 tag == "v" + versionName，改这里必须同步改 tag。
+        versionName = "0.2.0"
         ndk { abiFilters += listOf("arm64-v8a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -62,18 +64,24 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
     implementation(libs.compose.icons.core)
-    implementation(libs.room.runtime)
-    implementation(libs.room.ktx)
-    ksp(libs.room.compiler)
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime)
     implementation(libs.lifecycle.viewmodel)
     implementation(libs.datastore.preferences)
     implementation(libs.documentfile)
-    implementation(libs.work.runtime)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.coroutines.android)
     implementation(libs.core.ktx)
+
+    // 应用内更新：JitPack 上的 ReleaseKite（releasekite-compose 会带出 releasekite + core）。
+    implementation(libs.releasekite.compose)
+
+    // 模型管理：ModelShelf 尚未发布到 JitPack/中央仓库，直接从 GitHub Release 取 AAR + core jar。
+    implementation(files("libs/modelshelf-sdk-${libs.versions.modelshelf.get()}.aar"))
+    implementation(files("libs/modelshelf-core-${libs.versions.modelshelf.get()}.jar"))
+
     debugImplementation(libs.compose.ui.tooling)
-    testImplementation(kotlin("test"))
+    // AGP 9 内置 Kotlin 不再为 kotlin("test") 自动接线，直接用 JUnit4。
+    testImplementation("junit:junit:4.13.2")
 }

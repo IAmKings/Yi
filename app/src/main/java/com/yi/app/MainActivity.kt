@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
@@ -13,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.yi.app.ui.MainScreen
 import com.yi.app.ui.TranslationViewModel
+import io.github.releasekite.compose.ReleaseKiteHost
 
 // 深海靛蓝 theme — indigo × sky blue, distinct from stock M3 purple.
 private object YiPalette {
@@ -55,10 +57,14 @@ class MainActivity : ComponentActivity() {
                 colorScheme = if (dark) YiDark() else YiLight(),
             ) {
                 Surface {
-                    val vm: TranslationViewModel = viewModel(
-                        factory = TranslationViewModel.Factory(applicationContext),
-                    )
-                    MainScreen(vm, initialSource)
+                    Box {
+                        val vm: TranslationViewModel = viewModel(
+                            factory = TranslationViewModel.Factory(applicationContext),
+                        )
+                        MainScreen(vm, initialSource)
+                        // 应用内更新：检查新版本 / 下载 / 拉起安装器 的对话框与浮层都挂在这里。
+                        ReleaseKiteHost()
+                    }
                 }
             }
         }

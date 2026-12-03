@@ -1,9 +1,9 @@
 package com.yi.app
 
 import com.yi.app.engine.TranslationPrompts
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 class TranslationEngineTest {
     @Test

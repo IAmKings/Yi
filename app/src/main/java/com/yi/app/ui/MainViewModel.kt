@@ -3,9 +3,8 @@ package com.yi.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
-import com.yi.app.download.DownloadWorker
+import com.yi.app.download.ModelShelfInstaller
+import com.yi.app.download.YiModel
 import com.yi.app.download.LocalModelSource
 import com.yi.app.download.InstalledModel
 import com.yi.app.download.ModelRepository
@@ -46,7 +45,7 @@ class TranslationViewModel(
     private val engine: TranslationEngine,
     private val models: ModelRepository,
     private val settings: SettingsRepository,
-    private val historyDao: com.yi.app.history.HistoryDao? = null,
+    private val historyStore: com.yi.app.history.HistoryStore? = null,
 ) : ViewModel() {
 
     val spec: ModelSpec = Models.HY_MT2_1_8B_1_25BIT
@@ -119,6 +118,7 @@ class TranslationViewModel(
     private var translateJob: Job? = null
     private var loaded = false
     private val local = LocalModelSource(appContext)
+    private val installer = ModelShelfInstaller(appContext)
     @Volatile private var activeModelPath: String? = null
 
     init {
@@ -231,8 +231,22 @@ class TranslationViewModel(
         }
     }
 
-    fun download() {
-        DownloadWorker.enqueue(appContext, spec, settingsFlow.value.downloadHost)
+    fun download() = viewModelScope.launch {
+        _engineState.value = EngineUiState.Downloading(0f, 0L, YiModel.SIZE_BYTES)
+        installer.ensure { done, total ->
+            _engineState.value = EngineUiState.Downloading(
+                if (total > 0L) done.toFloat() / total.toFloat() else 0f,
+                done,
+                total,
+            )
+        }.onSuccess {
+            activeModelPath = installer.installedPath()
+            tryLoad()
+        }.onFailure {
+            _engineState.value = EngineUiState.DownloadFailed(
+                it.message ?: it.javaClass.simpleName,
+            )
+        }
     }
 
     fun setSourceLang(lang: com.yi.app.engine.Languages.Lang) = viewModelScope.launch {
@@ -245,28 +259,24 @@ class TranslationViewModel(
         if (_transState.value is TranslationUiState.Done) _transState.value = TranslationUiState.Idle
     }
 
-    private fun observeDownloadProgress() {
-        val wm = WorkManager.getInstance(appContext)
-        viewModelScope.launch {
-            wm.getWorkInfosForUniqueWorkFlow("download-${spec.id}").collect { list ->
-                val w = list.firstOrNull() ?: return@collect
-                when (w.state) {
-                    WorkInfo.State.RUNNING -> {
-                        val p = w.progress
-                        _engineState.value = EngineUiState.Downloading(
-                            p.getFloat(DownloadWorker.KEY_PROGRESS, 0f),
-                            p.getLong(DownloadWorker.KEY_BYTES_DONE, 0),
-                            p.getLong(DownloadWorker.KEY_BYTES_TOTAL, spec.sizeBytes),
-                        )
-                    }
-                    WorkInfo.State.FAILED -> _engineState.value =
-                        EngineUiState.DownloadFailed(
-                            w.outputData.getString(DownloadWorker.KEY_ERROR) ?: "download failed",
-                        )
-                    else -> Unit
-                }
-            }
+    /** 模型库里已安装权重的字节数；没走模型库则返回 null。 */
+    fun installedModelBytes(): Long? =
+        installer.installedPath()?.let { path ->
+            runCatching { java.io.File(path).length() }.getOrNull()
         }
+
+    fun deleteModel() = viewModelScope.launch {
+        // 先卸载：llama.cpp 还持有该文件的映射时，删了也不会立刻回收空间。
+        runCatching { engine.unload() }
+        loaded = false
+        activeModelPath = null
+        _engineState.value = EngineUiState.NoModel
+        installer.delete()
+    }
+
+    private fun observeDownloadProgress() {
+        // 下载进度改由 ModelShelf 的 ensure() 回调直接推给 _engineState，
+        // 不再需要 WorkManager 的进度轮询。
     }
 
     fun tryLoad(importedPath: String? = null) = viewModelScope.launch {
@@ -293,6 +303,8 @@ class TranslationViewModel(
     /** Priority: explicit import path → verified spec file → largest imported gguf. */
     private fun resolveModelPath(): String? {
         activeModelPath?.let { return it }
+        // ModelShelf 安装的权重优先：私有目录下是真实路径，直接交给 llama.kt。
+        installer.installedPath()?.let { return it }
         val specFile = models.modelFile(spec)
         if (specFile.isFile && specFile.length() == spec.sizeBytes) return specFile.absolutePath
         val imported = java.io.File(appContext.filesDir, "models/imported")
@@ -343,8 +355,7 @@ class TranslationViewModel(
                                 stats = ev.tokensPerSec.toString() + ":" + (if (ev.truncated) "1" else "0"),
                             )
                             _transState.value = TranslationUiState.Done(ev.text, ev.tokensPerSec, ev.truncated)
-                            historyDao?.insert(rec)
-                            historyDao?.trim(50)
+                            historyStore?.insert(rec)
                         }
                         is TranslationEvent.Error ->
                             _transState.value = TranslationUiState.Failed(ev.message)
@@ -402,18 +413,26 @@ class TranslationViewModel(
                 engine = TranslationEngine(),
                 models = ModelRepository(ctx),
                 settings = SettingsRepository(ctx),
-                historyDao = com.yi.app.history.HistoryDatabase.get(ctx).dao(),
+                historyStore = com.yi.app.history.HistoryStore(ctx),
             ) as T
         }
     }
 
     /** Live list of the last 50 entries (latest-first) plus helpers. */
-    val history = historyDao?.recent(50) ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    val history: kotlinx.coroutines.flow.Flow<List<com.yi.app.history.TranslationRecord>> =
+        historyStore?.records ?: kotlinx.coroutines.flow.flowOf(
+            emptyList<com.yi.app.history.TranslationRecord>(),
+        )
 
     fun deleteHistory(r: com.yi.app.history.TranslationRecord) = viewModelScope.launch {
-        historyDao?.delete(r)
+        historyStore?.delete(r)
     }
 
-    fun clearHistory() = viewModelScope.launch { historyDao?.clear() }
+    fun clearHistory() = viewModelScope.launch { historyStore?.clear() }
+
+    override fun onCleared() {
+        installer.close()
+        super.onCleared()
+    }
 
 }

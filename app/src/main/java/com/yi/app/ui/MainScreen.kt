@@ -1,5 +1,8 @@
 package com.yi.app.ui
 
+import com.yi.app.download.YiModel
+import io.github.releasekite.ReleaseKite
+import io.github.releasekite.compose.ReleaseKiteUpdateRow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -386,6 +389,26 @@ fun MainScreen(vm: TranslationViewModel, initialSource: String? = null) {
                     if (engineState !is EngineUiState.Ready) {
                         Text("模型未就绪，采样类设置将在就绪时生效。", style = MaterialTheme.typography.bodySmall)
                     }
+
+                    HorizontalDivider()
+                    Text("模型库", style = MaterialTheme.typography.labelMedium)
+                    val modelBytes = androidx.compose.runtime.remember(engineState) { vm.installedModelBytes() }
+                    Text(
+                        if (modelBytes != null) {
+                            "已安装 ${YiModel.ENTRY} · ${formatBytes(modelBytes)}"
+                        } else {
+                            "未通过模型库安装（当前可能用的是目录导入的权重）"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { vm.download() }) { Text("下载/校验") }
+                        OutlinedButton(onClick = { vm.deleteModel() }) { Text("删除模型") }
+                    }
+
+                    HorizontalDivider()
+                    Text("应用更新", style = MaterialTheme.typography.labelMedium)
+                    ReleaseKiteUpdateRow(manager = ReleaseKite.manager)
 
                     Text("temperature 采样温度 = %.2f（越低越确定）".format(settings.temperature))
                     androidx.compose.material3.Slider(
