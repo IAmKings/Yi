@@ -21,6 +21,10 @@ class YiApp : Application() {
                 apkAssetPattern = Regex("""^app-release\.apk$""", RegexOption.IGNORE_CASE),
                 // 不做灰度/强制更新，因此不读 -update.json。
                 metadataAssetSuffix = null,
+                // 默认 5 分钟总时长在国内线路上不够：GitHub 资产约 100 KB/s，61 MB
+                // 要十分钟，每次都会在 92% 左右被超时掐断，且中途进度不一定能续上，
+                // 结果就是永远装不成功。放宽到 30 分钟。
+                downloadTimeoutMs = 30 * 60 * 1000L,
             ),
         )
     }

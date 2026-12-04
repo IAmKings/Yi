@@ -63,7 +63,19 @@ class MainActivity : ComponentActivity() {
                         )
                         MainScreen(vm, initialSource)
                         // 应用内更新：检查新版本 / 下载 / 拉起安装器 的对话框与浮层都挂在这里。
-                        ReleaseKiteHost()
+                        if (com.yi.app.BuildConfig.DEBUG &&
+            io.github.releasekite.ReleaseKite.isInitialized()
+        ) {
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                io.github.releasekite.ReleaseKite.manager.state.collect { st ->
+                    android.util.Log.i(
+                        "YiUpdate",
+                        "phase=${st.phase} currentVer=${st.currentVersionName} routes=${st.routeHealth}",
+                    )
+                }
+            }
+        }
+        ReleaseKiteHost()
                     }
                 }
             }

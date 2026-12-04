@@ -80,11 +80,12 @@ jobs:
           if [ -n "$YI_KEYSTORE_BASE64" ]; then
             echo "$YI_KEYSTORE_BASE64" | base64 -d > keystore/yi-release.keystore
           else
-            echo "::warning::未配置 YI_KEYSTORE_BASE64，使用 CI 临时签名（升级安装会失败，仅用于冒烟）"
-            keytool -genkeypair -keystore keystore/yi-release.keystore -alias yi \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass yi-translator-2026 -keypass yi-translator-2026 \
-              -dname "CN=Yi CI, OU=Yi, O=Yi, L=Net, ST=Net, C=CN" >/dev/null 2>&1
+            # 绝不能在这里生成临时签名：签名必须是长期稳定的同一把钥匙，
+            # 否则产出的包无法覆盖安装（signature mismatch），而发布本身却"成功"。
+            # 之前正是这条兜底悄悄放出了一个 CN=Yi CI 的包，客户端安装时才失败。
+            echo "::error::YI_KEYSTORE_BASE64 未配置或为空。发布包必须用固定 keystore 签名，"
+            echo "::error::否则用户无法覆盖安装。请先执行：base64 -i keystore/yi-release.keystore | gh secret set YI_KEYSTORE_BASE64"
+            exit 1
           fi
 
       - name: Assemble signed release APK
