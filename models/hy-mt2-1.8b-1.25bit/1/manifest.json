@@ -2,23 +2,23 @@
   "schemaVersion": 1,
   "modelId": "hy-mt2-1.8b-1.25bit",
   "compatVersion": 1,
-  "entry": "Hy-MT2-1.8B-1.25Bit.gguf",
+  "entry": "Hy-MT2-1.8B-1.25bit-v2.gguf",
   "totalBytes": 461860800,
   "files": [
     {
-      "path": "Hy-MT2-1.8B-1.25Bit.gguf",
+      "path": "Hy-MT2-1.8B-1.25bit-v2.gguf",
       "size": 461860800,
-      "sha256": "cc497fe8f033b52b3b8b00a7669e9661435432f9d4cd43f7ed24400c01507a93",
-      "url": "https://huggingface.co/AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF/resolve/main/Hy-MT2-1.8B-1.25Bit.gguf",
+      "sha256": "13a33fc4f72d5c92c439a65fd343696de4ccd0485bca84de2712bc0d8cc4e773",
+      "url": "https://huggingface.co/AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF/resolve/main/Hy-MT2-1.8B-1.25bit-v2.gguf",
       "urls": [
-        "https://huggingface.co/AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF/resolve/main/Hy-MT2-1.8B-1.25Bit.gguf",
-        "https://hf-mirror.com/AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF/resolve/main/Hy-MT2-1.8B-1.25Bit.gguf"
+        "https://huggingface.co/AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF/resolve/main/Hy-MT2-1.8B-1.25bit-v2.gguf",
+        "https://hf-mirror.com/AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF/resolve/main/Hy-MT2-1.8B-1.25bit-v2.gguf"
       ]
     }
   ],
   "engine": {
     "name": "llama.kt",
-    "version": "cdc2ec0",
+    "version": "4c012f0",
     "requiredAbis": [
       "arm64-v8a"
     ]
