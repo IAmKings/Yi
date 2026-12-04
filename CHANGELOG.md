@@ -42,10 +42,13 @@ versioning follows [SemVer](https://semver.org/).
   与客户端 `PACKAGE_DIGEST` 不一致就直接失败。
 
 ### Blocks
-- **Hy-MT2-1.8B-1.25bit-v2 暂不能启用**：v2 与 v1 容器几何完全一致（224 个量化
-  张量都是 21 字节 / 128 元素 = 1.3125 bpw），但把 ggml 张量类型号从 42 改成了
-  40，当前 vendored llama.kt 未注册 40，加载会失败。上游已把 42 占给 `Q2_0`，
-  属编号迁移，需要在 patch 里把 STQ1_0 同时注册到 40 并实测语义一致后再切。
+- **Hy-MT2-1.8B-1.25bit-v2 仍未启用**：v2 与 v1 容器几何完全一致（224 个量化张量
+  都是 21 字节 / 128 元素 = 1.3125 bpw），但把 ggml 张量类型号从 42 改成了 40。
+  本树 40 是 `LM_GGML_TYPE_NVFP4`（真实实现，`ggml.c` 有 traits），不能直接
+  重注册，否则覆盖 NVFP4 且无法与真 NVFP4 模型区分。
+  已在 `patches/0004-stq1_0-v2-type40-alias.patch` 里改为读取时归一（判别
+  `file_type==39` 且 `arch=="hunyuan-dense"`），编译已通过；**剩下只差实测语义**
+  ——码本 / stride 是否与 v1 一致必须用真实推理验证后再切清单。
 
 ### Fixed
 - 单元测试从 `kotlin("test")` 切到 JUnit4——AGP 9 内置 Kotlin 不再自动接线，

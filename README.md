@@ -193,18 +193,37 @@ token 数，超限直接返回"输入过长"提示（不静默截断源文，避
 | 量化张量类型号 | **42** ×224 | **40** ×224 |
 | 每 128 元素字节数 | 21（1.3125 bpw） | 21（1.3125 bpw，完全一致） |
 
-块几何一致说明布局大概率没变，但**类型号 40 在 vendored llama.kt 里没有注册**，
-加载会直接失败。上游 llama.cpp 已把 42 占给 `Q2_0`，AngelSlim 因此改号——所以
-这不是笔误，而是必须跟进的上游编号迁移。
+块几何一致说明布局大概率没变，但**类型号 40 在本树不是 STQ1_0**：
 
-启用 v2 需要：
+- 本树 `ggml.h:430` 里 40 是 `LM_GGML_TYPE_NVFP4`（41 是 `Q1_0`，42 才是 `STQ1_0`），
+  且 NVFP4 是真实实现过的类型，`ggml.c:741` 有完整 traits 表项
+- v2 的 `general.file_type = 39` 在本树正好是 `LLAMA_FTYPE_MOSTLY_NVFP4`
 
-1. 在 `libs/llama.kt/patches/0003-stq1_0-support.patch` 里把 `STQ1_0` 的实现同时
-   注册到 40（`ggml.h` 枚举、`ggml.c` 的 `type_traits`/`type_size`、loader 的
-   ftype 映射、quantize 入口）。
-2. **实测一次推理**确认 40 与 42 的码本/stride 语义相同——块字节数相同不代表
-   量化方案相同（v1 名字里的 `Stride16` 与 v2 的 `New` 就是提示）。
-3. 桌面评测（质量 + 速度）过了再改 `YiModel.ENTRY` / `PACKAGE_DIGEST`，
-   重新生成清单发布到 `models-v1`。
+也就是说上游已把 42 占给 `Q2_0`，AngelSlim 那份源码的编号相对本树整体位移。因此
+**不能**把 `STQ1_0` 再注册一个 40——那会覆盖掉 NVFP4，而且真实的 NVFP4 模型与
+STQ-v2 模型声明出的文件头一模一样，只看类型号根本无法区分。
+
+[`patches/0004-stq1_0-v2-type40-alias.patch`](libs/llama.kt/patches/0004-stq1_0-v2-type40-alias.patch)
+改成**读取时归一**：在 `llama-model-loader.cpp` 的 `create_tensor()` 里，当
+`type == LM_GGML_TYPE_NVFP4` 且两个文件级特征同时成立时才改写类型号：
+
+```
+general.file_type    == 39
+general.architecture == "hunyuan-dense"
+```
+
+真正的 NVFP4 模型不会是 `hunyuan-dense`，所以这两个条件同时成立时不存在歧义。
+归一发生在 `lm_ggml_type_size(type)` 之前，因此 `nb[]`、`row_size`、kernel 全部按
+`STQ1_0` 走；`ggml.h` 枚举、`type_traits` 表、NEON kernel、quantize 入口一个都没动。
+
+剩余工作：
+
+1. ~~类型号归一~~ 已完成——`git apply --check` 从干净状态通过，bootstrap 全链重放
+   通过，`:llama-kt:assembleDebug` 编译通过。
+2. **实测一次推理**确认 40 与 42 的码本 / stride 语义相同。块字节数相同只能证明
+   容器对得上，证不了量化方案没变——v1 名叫 `Stride16`、v2 名叫 `New`，这个差异
+   必须用真实输出验掉。
+3. 桌面评测（质量 + 速度）过了再改 `YiModel.ENTRY` / `PACKAGE_DIGEST`，重新生成
+   清单发布到 `models-v1`。
 
 在此之前 `models-v1` 托管的是 v1 清单，客户端拿到的仍是已验证的那份权重。
