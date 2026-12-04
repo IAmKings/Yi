@@ -17,8 +17,8 @@ class YiApp : Application() {
             context = this,
             config = ReleaseKiteConfig(
                 repository = "IAmKings/Yi",
-                // release.yml 产出的资产名：yi-<versionName>-<sha7>-release-signed.apk
-                apkAssetPattern = Regex("""^yi-.*-release-signed\.apk$""", RegexOption.IGNORE_CASE),
+                // release.yml 统一产出的资产名，同一 Release 里必须恰好命中一个。
+                apkAssetPattern = Regex("""^app-release\.apk$""", RegexOption.IGNORE_CASE),
                 // 不做灰度/强制更新，因此不读 -update.json。
                 metadataAssetSuffix = null,
             ),

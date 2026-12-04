@@ -21,9 +21,9 @@ android {
         applicationId = "com.yi.translator"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
+        versionCode = 3
         // ReleaseKite 要求 tag == "v" + versionName，改这里必须同步改 tag。
-        versionName = "0.2.0"
+        versionName = "0.2.1"
         ndk { abiFilters += listOf("arm64-v8a") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

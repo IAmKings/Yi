@@ -6,6 +6,27 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-05
+### Fixed
+- **清单改走 gh-proxy，修复国内无法下载模型**。报错显示为下载超时，实际挂在
+  ModelShelf 的 `fetchManifest`：`github.com` 本体可达，但 release 资产会 302 到
+  `objects.githubusercontent.com`，该域在国内被重置，拉 808 字节的 manifest.json
+  也会 `Connection reset`。界面上的「440.5 MB」来自常量而非清单回传，所以看起来
+  像"已经开始下载"。
+  设备侧逐源探测（只读 1 字节）：ModelScope 206/2.1s、hf-mirror 206/6.6s、
+  huggingface.co 超时 12.3s、gh-proxy 206/11.8s。
+- **冷启动丢失已安装模型**。`init` 里的监听只认 DataStore 的 legacy `installed`
+  列表，而 ModelShelf 安装的权重登记在它自己的库里，导致下载成功后重启仍显示
+  「模型未安装」。改为冷启动先探 `installedPath()`（IO 线程）再探目录侧载。
+### Changed
+- ReleaseKite 资产统一为 `app-release.apk`，不再随版本号改名；同一 Release 里
+  必须恰好命中一个。
+- 新增 `BuildConfig.DEBUG` 下的诊断：`logDiagnostics()`（query/policy/progresses/
+  probes/diagnose）与 `probeSources()`（逐源 1 字节握手，区分 TLS 挂与 body 挂）。
+- 模型清单主源改为 ModelScope（`resolve/master` 302 到 `cdn-lfs-cn-1`，LFS 路径里
+  内嵌 SHA-256，内容寻址），回落 huggingface.co → hf-mirror.com。URL 不参与
+  `packageDigest`，内容指纹仍为 `a53bbbef…298f`。
+
 ## [0.2.0] - 2026-12-04
 ### Changed
 - **模型来源改为 AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF**（原先指向 tencent 镜像仓）。

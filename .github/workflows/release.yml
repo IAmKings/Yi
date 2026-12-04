@@ -4,7 +4,9 @@ name: Release
 # 正常 push 在 ci.yml 完成；模型清单在 models.yml 完成。
 #
 # ReleaseKite 资产契约（客户端 YiApp 的 apkAssetPattern 依赖它）：
-#   yi-<versionName>-<sha7>-release-signed.apk
+#   app-release.apk  —— 统一资产名，不再随版本号改名
+#   同目录的 app-release.apk.sha256 是可选第二道校验；ReleaseKite 优先用
+#   GitHub Release API 自带的 digest 字段，读不到才回落到 .sha256。
 # 同一个 Release 里必须恰好命中一个，否则客户端判定 IncompleteRelease。
 on:
   push:
@@ -92,12 +94,10 @@ jobs:
           YI_KEY_ALIAS: ${{ secrets.YI_KEY_ALIAS }}
         run: ./gradlew :app:assembleRelease --console=plain
 
-      - name: Verify signature & stage ReleaseKite-named asset
+      - name: Verify signature & stage release asset
         id: stage
         run: |
-          VN=$(grep -oE 'versionName *= *"[^"]+"' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
-          SHA7="${GITHUB_SHA:0:7}"
-          NAME="yi-${VN}-${SHA7}-release-signed.apk"
+          NAME="app-release.apk"
           SRC="app/build/outputs/apk/release/app-release.apk"
 
           BT="$ANDROID_HOME/build-tools/36.0.0"
