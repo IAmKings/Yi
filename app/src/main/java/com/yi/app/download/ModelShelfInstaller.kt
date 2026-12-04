@@ -1,6 +1,7 @@
 package com.yi.app.download
 
 import android.content.Context
+import android.util.Log
 import com.modelshelf.core.EnsureResult
 import com.modelshelf.core.ModelRef
 import com.modelshelf.core.ModelSource
@@ -33,7 +34,10 @@ object YiModel {
     const val SIZE_BYTES = 461_860_800L
 
     /** 清单随 Release 一起发布，见 .github/workflows/release.yml 的 models 资产。 */
-    const val MANIFEST_URL = "https://github.com/IAmKings/Yi/releases/download/models-v1/manifest.json"
+    // 清单必须走可达的地址：github.com 本体能连通，但 release 资产会 302 到
+    // objects.githubusercontent.com，那个域在国内被重置，拉 808 字节也会 Connection reset。
+    // gh-proxy 只是转发，不做缓存，实测 206 可用。
+    const val MANIFEST_URL = "https://gh-proxy.com/https://github.com/IAmKings/Yi/releases/download/models-v1/manifest.json"
 }
 
 /**
@@ -45,6 +49,10 @@ object YiModel {
  */
 class ModelShelfInstaller(private val context: Context) {
 
+    private companion object {
+        const val TAG = "YiModel"
+    }
+
     private val ref = ModelRef(YiModel.ID, YiModel.COMPAT_VERSION, YiModel.PACKAGE_DIGEST)
     private val source = ModelSource(YiModel.MANIFEST_URL, YiModel.PACKAGE_DIGEST)
 
@@ -53,10 +61,19 @@ class ModelShelfInstaller(private val context: Context) {
     private fun library(): ModelLibrary {
         library?.let { return it }
         val opened = ModelLibrarySdk.open(context, StorageSelection.AppPrivate)
+        Log.i(TAG, "open -> ${opened.javaClass.simpleName}")
         val lib = when (opened) {
-            is LibraryOpen.Ready -> opened.library
-            is LibraryOpen.Rejected -> error("模型库不可用：${opened.error.message}")
-            is LibraryOpen.RequiresConfirmation -> error("模型库需要确认目录：${opened.location}")
+            is LibraryOpen.Ready -> opened.library.also {
+                Log.i(TAG, "open ready, location=${opened.location}, status=${opened.status}")
+            }
+            is LibraryOpen.Rejected -> {
+                Log.e(TAG, "open rejected: ${opened.error.code} ${opened.error.message}", opened.error.cause)
+                error("模型库不可用：${opened.error.code} ${opened.error.message}")
+            }
+            is LibraryOpen.RequiresConfirmation -> {
+                Log.w(TAG, "open needs confirmation, location=${opened.location}, foreign=${opened.foreignEntries}")
+                error("模型库需要确认目录：${opened.location}")
+            }
         }
         library = lib
         return lib
@@ -83,15 +100,67 @@ class ModelShelfInstaller(private val context: Context) {
             when (val result = lib.ensure(ref, source, TransferPolicy(), null) { progress ->
                 onProgress(progress.bytesWritten, progress.totalBytes)
             }) {
-                is EnsureResult.Ready -> result.bytes
+                is EnsureResult.Ready -> {
+                    Log.i(TAG, "ensure ready, bytes=${result.bytes} network=${result.networkBytes}")
+                    result.bytes
+                }
                 // Paused 不是失败：已写入的字节保留，下次 ensure 会从断点续传。
-                is EnsureResult.Paused -> error("下载已暂停（已写入 ${result.bytesWritten} 字节）")
-                is EnsureResult.Failed -> error(result.error.message)
+                is EnsureResult.Paused -> {
+                    Log.w(TAG, "ensure paused, written=${result.bytesWritten}/${result.totalBytes}")
+                    error("下载已暂停（已写入 ${result.bytesWritten} 字节）")
+                }
+                is EnsureResult.Failed -> {
+                    Log.e(TAG, "ensure failed: code=${result.error.code} retryable=${result.error.retryable} msg=${result.error.message}", result.error.cause)
+                    error("${result.error.code}: ${result.error.message}")
+                }
             }
         }
     }
 
     fun delete(): Boolean = runCatching { library().delete(ref) }.isSuccess
+
+
+    /**
+     * 一次性诊断：逐个试清单里的候选源，只读 1 字节，报告握手/响应结果。
+     * 目的是把「TLS 握手就挂」和「body 传到一半挂」区分开。
+     */
+    fun probeSources(urls: List<String>) {
+        Thread {
+            for (u in urls) {
+                val t0 = System.currentTimeMillis()
+                var conn: java.net.HttpURLConnection? = null
+                try {
+                    conn = (java.net.URL(u).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 12_000
+                        readTimeout = 12_000
+                        instanceFollowRedirects = true
+                        setRequestProperty("Range", "bytes=0-0")
+                    }
+                    val code = conn.responseCode
+                    val len = conn.contentLengthLong
+                    val got = runCatching { conn.inputStream.use { it.read() } }.getOrDefault(-1)
+                    Log.i(TAG, "probe OK  ${conn.url} code=$code len=$len firstByte=$got ${System.currentTimeMillis()-t0}ms")
+                } catch (e: Exception) {
+                    Log.w(TAG, "probe FAIL ${u.substringAfter("//").take(48)} ${e.javaClass.simpleName}: ${e.message} ${System.currentTimeMillis()-t0}ms")
+                } finally {
+                    conn?.disconnect()
+                }
+            }
+        }.start()
+    }
+
+    /** 诊断：把模型库的状态、进度、传输策略打到 logcat。 */
+    fun logDiagnostics() {
+        runCatching {
+            val lib = library()
+            Log.i(TAG, "manifestUrl=${YiModel.MANIFEST_URL}")
+            Log.i(TAG, "query=${lib.query(ref)}")
+            Log.i(TAG, "policy=${lib.policy()}")
+            Log.i(TAG, "progresses=${lib.progresses()}")
+            Log.i(TAG, "probes=${lib.probes()}")
+            Log.i(TAG, "diagnose=${lib.diagnose()}")
+        }.onFailure { Log.e(TAG, "diagnostics failed", it) }
+    }
 
     fun close() {
         runCatching { library?.close() }

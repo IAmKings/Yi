@@ -15,6 +15,7 @@ import com.yi.app.engine.TranslationEngine
 import com.yi.app.engine.TranslationEvent
 import com.yi.app.settings.AppSettings
 import com.yi.app.settings.SettingsRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface EngineUiState {
     data object NoModel : EngineUiState
@@ -135,13 +137,25 @@ class TranslationViewModel(
                 }
             }
         }
-        // 冷启动兜底：目录侧载的 gguf 既不经过 ModelShelf 登记、也不在 DataStore 的
-        // installed 列表里，不在这里主动探一次的话，resolveModelPath() 的 imported
-        // 分支在冷启动路径上永远走不到，用户侧载完重启仍显示"模型未安装"。
-        val sideloaded = java.io.File(appContext.filesDir, "models/imported")
-            .listFiles { f -> f.name.endsWith(".gguf", ignoreCase = true) }
-            ?.any { it.length() > 1_000_000L } == true
-        if (!loaded && sideloaded) tryLoad()
+        // 冷启动兜底：上面那条 collect 只认 DataStore 的 legacy installed 列表，而
+        // ModelShelf 安装的权重登记在它自己的库里、目录侧载的 gguf 两边都不登记。
+        // 不在这里主动探一次，下载或侧载成功之后重启仍会显示"模型未安装"。
+        viewModelScope.launch {
+            if (loaded) return@launch
+            val viaShelf = withContext(Dispatchers.IO) {
+                runCatching { installer.installedPath() }.getOrNull()
+            }
+            if (viaShelf != null) {
+                tryLoad()
+                return@launch
+            }
+            val sideloaded = withContext(Dispatchers.IO) {
+                java.io.File(appContext.filesDir, "models/imported")
+                    .listFiles { f -> f.name.endsWith(".gguf", ignoreCase = true) }
+                    ?.any { it.length() > 1_000_000L } == true
+            }
+            if (sideloaded) tryLoad()
+        }
     }
 
     @Volatile var pendingSource: String? = null
@@ -240,6 +254,15 @@ class TranslationViewModel(
 
     fun download() = viewModelScope.launch {
         _engineState.value = EngineUiState.Downloading(0f, 0L, YiModel.SIZE_BYTES)
+        if (com.yi.app.BuildConfig.DEBUG) {
+            installer.logDiagnostics()
+            installer.probeSources(listOf(
+                "https://modelscope.cn/models/AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF/resolve/master/Hy-MT2-1.8B-1.25Bit.gguf",
+                "https://hf-mirror.com/AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF/resolve/main/Hy-MT2-1.8B-1.25Bit.gguf",
+                "https://huggingface.co/AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF/resolve/main/Hy-MT2-1.8B-1.25Bit.gguf",
+                "https://gh-proxy.com/https://github.com/IAmKings/Yi/releases/download/models-v1/manifest.json",
+            ))
+        }
         installer.ensure { done, total ->
             _engineState.value = EngineUiState.Downloading(
                 if (total > 0L) done.toFloat() / total.toFloat() else 0f,
