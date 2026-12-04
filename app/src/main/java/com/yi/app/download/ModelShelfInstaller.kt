@@ -26,9 +26,9 @@ object YiModel {
     const val COMPAT_VERSION = 1
 
     /** Hy-MT2-1.8B-1.25bit-v2.gguf（461,860,800 B）。 */
-    const val PACKAGE_DIGEST = "d138cfceceaf791ba80c2e98965a90bf9a38591f06a6f9bd449450ae65901784"
+    const val PACKAGE_DIGEST = "a53bbbef38cb0ecc02d6611a09a385d206498a8eff83de9d99bc8413545e298f"
 
-    const val ENTRY = "Hy-MT2-1.8B-1.25bit-v2.gguf"
+    const val ENTRY = "Hy-MT2-1.8B-1.25Bit.gguf"
 
     const val SIZE_BYTES = 461_860_800L
 

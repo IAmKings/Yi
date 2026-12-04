@@ -135,6 +135,13 @@ class TranslationViewModel(
                 }
             }
         }
+        // 冷启动兜底：目录侧载的 gguf 既不经过 ModelShelf 登记、也不在 DataStore 的
+        // installed 列表里，不在这里主动探一次的话，resolveModelPath() 的 imported
+        // 分支在冷启动路径上永远走不到，用户侧载完重启仍显示"模型未安装"。
+        val sideloaded = java.io.File(appContext.filesDir, "models/imported")
+            .listFiles { f -> f.name.endsWith(".gguf", ignoreCase = true) }
+            ?.any { it.length() > 1_000_000L } == true
+        if (!loaded && sideloaded) tryLoad()
     }
 
     @Volatile var pendingSource: String? = null
