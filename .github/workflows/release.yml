@@ -140,7 +140,10 @@ jobs:
               echo "---"
               echo
               echo "本版本 APK 不含模型权重。首次启动后由应用内 ModelShelf 按清单下载；"
-              echo "清单地址：\`https://github.com/${GITHUB_REPOSITORY}/releases/download/models-v1/manifest.json\`"
+              echo "清单地址（经 gh-proxy 转发，国内可达）：\`https://gh-proxy.com/https://github.com/${GITHUB_REPOSITORY}/releases/download/models-v1/manifest.json\`"
+              echo
+              echo "> 直连 github.com 能连通，但 release 资产会 302 到 \`objects.githubusercontent.com\`，"
+              echo "> 该域在国内被重置，所以客户端走 gh-proxy 取这份 808 字节的清单。"
             } >> body.md
           fi
           echo "body_fname=body.md" >> $GITHUB_OUTPUT
