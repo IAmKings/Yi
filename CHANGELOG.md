@@ -5,6 +5,15 @@ Format loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **接入 ModelShelf 的目录确认流程**（`0.1.0-beta.20` 的
+  `openWithConfirmation`）。模型库目录里出现陌生内容、或库身份与记录不一致时，
+  不再直接抛「模型库不可用」，而是弹窗说明后果，由用户决定是否继续。
+  拒绝时不覆盖库身份文件，下载入口报「模型库未就绪：需要先确认目录」。
+### Changed
+- ModelShelf 升级到 `0.1.0-beta.20`（aar `7abfa057…051f`、jar `6f097add…e840`）。
+  `ModelShelfInstaller.library()` 改为返回可空的库实例，四种 `LibraryOpen`
+  统一由 `adopt()` 收口，不再在需要用户确认时 `error(...)` 崩到调用方。
 
 ## [0.2.1] - 2026-12-05
 ### Fixed

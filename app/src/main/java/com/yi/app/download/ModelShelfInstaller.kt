@@ -8,6 +8,7 @@ import com.modelshelf.core.ModelSource
 import com.modelshelf.core.PackageState
 import com.modelshelf.core.StorageSelection
 import com.modelshelf.core.TransferPolicy
+import com.modelshelf.sdk.LibraryConfirmation
 import com.modelshelf.sdk.LibraryOpen
 import com.modelshelf.sdk.ModelLibrary
 import com.modelshelf.sdk.ModelLibrarySdk
@@ -58,30 +59,58 @@ class ModelShelfInstaller(private val context: Context) {
 
     private var library: ModelLibrary? = null
 
-    private fun library(): ModelLibrary {
+    /**
+     * 直接打开，不做任何确认。目录里有陌生内容或库身份变了时返回 null——
+     * 这两种情况需要用户点头，走 [open]。
+     */
+    private fun library(): ModelLibrary? {
         library?.let { return it }
-        val opened = ModelLibrarySdk.open(context, StorageSelection.AppPrivate)
-        Log.i(TAG, "open -> ${opened.javaClass.simpleName}")
-        val lib = when (opened) {
-            is LibraryOpen.Ready -> opened.library.also {
-                Log.i(TAG, "open ready, location=${opened.location}, status=${opened.status}")
-            }
-            is LibraryOpen.Rejected -> {
-                Log.e(TAG, "open rejected: ${opened.error.code} ${opened.error.message}", opened.error.cause)
-                error("模型库不可用：${opened.error.code} ${opened.error.message}")
-            }
-            is LibraryOpen.RequiresConfirmation -> {
-                Log.w(TAG, "open needs confirmation, location=${opened.location}, foreign=${opened.foreignEntries}")
-                error("模型库需要确认目录：${opened.location}")
-            }
+        return adopt(ModelLibrarySdk.open(context, StorageSelection.AppPrivate), "open")
+    }
+
+    /**
+     * 带确认地打开：ModelShelf 把「问用户 → 带标志重开」的往返收在库内，
+     * 这里只需要回答是/否。[confirm] 可能在任意线程被调用。
+     *
+     * 用户拒绝时返回 null，调用方按「模型库不可用」处理即可，不会死循环。
+     */
+    suspend fun open(confirm: suspend (LibraryConfirmation) -> Boolean): ModelLibrary? {
+        library?.let { return it }
+        val opened = ModelLibrarySdk.openWithConfirmation(
+            context,
+            StorageSelection.AppPrivate,
+            confirm,
+        )
+        return adopt(opened, "openWithConfirmation")
+    }
+
+    /** 把 [LibraryOpen] 收成可用的库实例；需要用户确认的情况一律返回 null。 */
+    private fun adopt(opened: LibraryOpen, via: String): ModelLibrary? = when (opened) {
+        is LibraryOpen.Ready -> {
+            Log.i(TAG, "$via ready, location=${opened.location}, status=${opened.status}")
+            opened.library.also { library = it }
         }
-        library = lib
-        return lib
+        is LibraryOpen.Rejected -> {
+            Log.e(TAG, "$via rejected: ${opened.error.code} ${opened.error.message}", opened.error.cause)
+            null
+        }
+        is LibraryOpen.RequiresConfirmation -> {
+            Log.w(TAG, "$via needs confirmation(foreign), location=${opened.location}, entries=${opened.foreignEntries}")
+            null
+        }
+        is LibraryOpen.RequiresIdentityConfirmation -> {
+            Log.w(
+                TAG,
+                "$via needs confirmation(identity), location=${opened.location}, " +
+                    "stored=${opened.storedLibraryId}, current=${opened.currentLibraryId}",
+            )
+            null
+        }
     }
 
     /** 已安装则返回可直接交给 llama.kt 的绝对路径。 */
     fun installedPath(): String? {
-        val lib = runCatching { library() }.getOrNull() ?: return null
+        val lib = library() ?: return null
         if (lib.query(ref) !is PackageState.Ready) return null
         val handle = runCatching { lib.openModel(ref) }.getOrNull() ?: return null
         return try {
@@ -95,7 +124,8 @@ class ModelShelfInstaller(private val context: Context) {
 
     /** 下载（自动续传）+ 校验。成功返回写入字节数。 */
     suspend fun ensure(onProgress: (done: Long, total: Long) -> Unit): Result<Long> {
-        val lib = runCatching { library() }.getOrElse { return Result.failure(it) }
+        val lib = library()
+            ?: return Result.failure(IllegalStateException("模型库需要确认后才能使用，请在设置里重试"))
         return runCatching {
             when (val result = lib.ensure(ref, source, TransferPolicy(), null) { progress ->
                 onProgress(progress.bytesWritten, progress.totalBytes)
@@ -117,7 +147,7 @@ class ModelShelfInstaller(private val context: Context) {
         }
     }
 
-    fun delete(): Boolean = runCatching { library().delete(ref) }.isSuccess
+    fun delete(): Boolean = library()?.let { runCatching { it.delete(ref) }.isSuccess } ?: false
 
 
     /**
@@ -152,7 +182,7 @@ class ModelShelfInstaller(private val context: Context) {
     /** 诊断：把模型库的状态、进度、传输策略打到 logcat。 */
     fun logDiagnostics() {
         runCatching {
-            val lib = library()
+            val lib = library() ?: return@runCatching Log.w(TAG, "diagnostics skipped: 模型库尚未打开")
             Log.i(TAG, "manifestUrl=${YiModel.MANIFEST_URL}")
             Log.i(TAG, "query=${lib.query(ref)}")
             Log.i(TAG, "policy=${lib.policy()}")

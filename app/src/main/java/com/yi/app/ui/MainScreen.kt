@@ -71,6 +71,39 @@ fun MainScreen(vm: TranslationViewModel, initialSource: String? = null) {
     val settings by vm.settingsFlow.collectAsState()
 
     val restoredSrc by vm.restoredSource.collectAsState()
+
+    // 模型库需要用户点头时（目录里有陌生内容 / 库身份变了）在这里问一次。
+    val libraryConfirm by vm.libraryConfirm.collectAsState()
+    libraryConfirm?.let { pending ->
+        val identityChanged = pending is com.modelshelf.sdk.LibraryConfirmation.IdentityChanged
+        androidx.compose.ui.window.Dialog(onDismissRequest = { vm.answerLibraryConfirm(false) }) {
+            Card {
+                Column(Modifier.padding(20.dp)) {
+                    Text(
+                        if (identityChanged) "模型库身份已变化" else "目录里有其他内容",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        if (identityChanged) {
+                            "这个目录里的模型库与上次记录的不一致（可能是目录被替换）。" +
+                                "继续会以当前目录为准，已安装的模型需要重新下载。"
+                        } else {
+                            "选中的目录里已经有不属于模型库的文件。继续会在这个目录里建立模型库，现有文件不会被删除。"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    Row(modifier = Modifier.padding(top = 16.dp)) {
+                        TextButton(onClick = { vm.answerLibraryConfirm(false) }) { Text("取消") }
+                        Button(
+                            onClick = { vm.answerLibraryConfirm(true) },
+                            modifier = Modifier.padding(start = 8.dp),
+                        ) { Text("继续") }
+                    }
+                }
+            }
+        }
+    }
     var drawnInit = remember { if (initialSource.isNullOrBlank() && restoredSrc?.isBlank() == false) restoredSrc else null }
     var source by rememberSaveable { mutableStateOf(initialSource.orEmpty().ifBlank { drawnInit.orEmpty() }) }
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
