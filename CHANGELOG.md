@@ -14,6 +14,10 @@ versioning follows [SemVer](https://semver.org/).
 - ModelShelf 升级到 `0.1.0-beta.20`（aar `7abfa057…051f`、jar `6f097add…e840`）。
   `ModelShelfInstaller.library()` 改为返回可空的库实例，四种 `LibraryOpen`
   统一由 `adopt()` 收口，不再在需要用户确认时 `error(...)` 崩到调用方。
+- ReleaseKite 升级到 `v0.3.0`。新增 `UpdatePhase.InstallNotCompleted`：安装器
+  拉起后若版本号没变（用户取消、或被 Play Protect 拦下），会再提示一次并引导
+  在系统弹窗里选「继续安装」而不是「扫描应用」。`ReleaseKiteHost()` 自带该弹窗，
+  接入侧无需改动。
 
 ## [0.2.1] - 2026-12-05
 ### Fixed
