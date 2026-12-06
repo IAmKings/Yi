@@ -7,6 +7,7 @@ import com.yi.app.download.ModelShelfInstaller
 import com.yi.app.download.YiModel
 import com.yi.app.download.LocalModelSource
 import com.yi.app.download.InstalledModel
+import com.yi.app.download.ModelPathResolver
 import com.yi.app.download.ModelRepository
 import com.yi.app.download.Models
 import com.yi.app.download.ModelSpec
@@ -371,19 +372,14 @@ class TranslationViewModel(
     }
 
     /** Priority: explicit import path → verified spec file → largest imported gguf. */
-    private fun resolveModelPath(): String? {
-        activeModelPath?.let { return it }
+    private fun resolveModelPath(): String? = ModelPathResolver.resolve(
+        activeModelPath = activeModelPath,
         // ModelShelf 安装的权重优先：私有目录下是真实路径，直接交给 llama.kt。
-        installer.installedPath()?.let { return it }
-        val specFile = models.modelFile(spec)
-        if (specFile.isFile && specFile.length() == spec.sizeBytes) return specFile.absolutePath
-        val imported = java.io.File(appContext.filesDir, "models/imported")
-            .listFiles { f -> f.name.endsWith(".gguf", ignoreCase = true) }
-            ?.maxByOrNull { it.length() }
-        if (imported != null && imported.length() > 1_000_000L) return imported.absolutePath
-        if (specFile.isFile) return specFile.absolutePath // last resort: try, verify by load
-        return null
-    }
+        shelfPath = installer.installedPath(),
+        specFile = models.modelFile(spec),
+        specSizeBytes = spec.sizeBytes,
+        importedDir = java.io.File(appContext.filesDir, "models/imported"),
+    )
 
     /** Pairing rule: when source changes, the previous result no longer belongs to it. */
     fun onSourceChanged(text: String) {

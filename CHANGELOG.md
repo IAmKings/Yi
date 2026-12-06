@@ -5,24 +5,29 @@ Format loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.2.2] - 2026-12-07
 ### Added
 - **接入 ModelShelf 的目录确认流程**（`0.1.0-beta.20` 的
   `openWithConfirmation`）。模型库目录里出现陌生内容、或库身份与记录不一致时，
   不再直接抛「模型库不可用」，而是弹窗说明后果，由用户决定是否继续。
   拒绝时不覆盖库身份文件，下载入口报「模型库未就绪：需要先确认目录」。
-### Added
-- 补上 `adopt()` 与确认闸门的单元测试（`ClassifyLibraryOpenTest` 4 例、
-  `LibraryConfirmationGateTest` 6 例）。为此把 `adopt()` 的分类部分抽成不依赖
-  Context 的顶层函数 `classifyLibraryOpen()`，把「挂起等答复」抽成
-  `LibraryConfirmationGate`，两者都能在纯 JVM 里测。
+- 单元测试从 6 例补到 23 例。新增 `ClassifyLibraryOpenTest`（4 例）、
+  `LibraryConfirmationGateTest`（6 例）、`ModelPathResolverTest`（11 例）。
+  为此做了三处等价重构：`adopt()` 的分类部分抽成不依赖 Context 的
+  `classifyLibraryOpen()`，「挂起等答复」抽成 `LibraryConfirmationGate`，
+  `resolveModelPath()` 的五个兜底分支抽成 `ModelPathResolver`。
+  这些分支以前只能靠真机逐条试，正是「模型明明装了却说没有模型」的发生地。
 ### Changed
 - ModelShelf 升级到 `0.1.0-beta.20`（aar `7abfa057…051f`、jar `6f097add…e840`）。
   `ModelShelfInstaller.library()` 改为返回可空的库实例，四种 `LibraryOpen`
-  统一由 `adopt()` 收口，不再在需要用户确认时 `error(...)` 崩到调用方。
+  统一收口，不再在需要用户确认时 `error(...)` 崩到调用方。
 - ReleaseKite 升级到 `v0.3.0`。新增 `UpdatePhase.InstallNotCompleted`：安装器
   拉起后若版本号没变（用户取消、或被 Play Protect 拦下），会再提示一次并引导
   在系统弹窗里选「继续安装」而不是「扫描应用」。`ReleaseKiteHost()` 自带该弹窗，
   接入侧无需改动。
+- 测试放开 `testOptions.unitTests.isReturnDefaultValues = true`：`android.util.Log`
+  在纯 JVM 无实现，不放开会让走日志的分类路径直接抛 `not mocked`。
 
 ## [0.2.1] - 2026-12-05
 ### Fixed
