@@ -85,28 +85,8 @@ class ModelShelfInstaller(private val context: Context) {
     }
 
     /** 把 [LibraryOpen] 收成可用的库实例；需要用户确认的情况一律返回 null。 */
-    private fun adopt(opened: LibraryOpen, via: String): ModelLibrary? = when (opened) {
-        is LibraryOpen.Ready -> {
-            Log.i(TAG, "$via ready, location=${opened.location}, status=${opened.status}")
-            opened.library.also { library = it }
-        }
-        is LibraryOpen.Rejected -> {
-            Log.e(TAG, "$via rejected: ${opened.error.code} ${opened.error.message}", opened.error.cause)
-            null
-        }
-        is LibraryOpen.RequiresConfirmation -> {
-            Log.w(TAG, "$via needs confirmation(foreign), location=${opened.location}, entries=${opened.foreignEntries}")
-            null
-        }
-        is LibraryOpen.RequiresIdentityConfirmation -> {
-            Log.w(
-                TAG,
-                "$via needs confirmation(identity), location=${opened.location}, " +
-                    "stored=${opened.storedLibraryId}, current=${opened.currentLibraryId}",
-            )
-            null
-        }
-    }
+    private fun adopt(opened: LibraryOpen, via: String): ModelLibrary? =
+        classifyLibraryOpen(opened, via)?.also { library = it }
 
     /** 已安装则返回可直接交给 llama.kt 的绝对路径。 */
     fun installedPath(): String? {
@@ -197,3 +177,35 @@ class ModelShelfInstaller(private val context: Context) {
         library = null
     }
 }
+
+/**
+ * [ModelLibrarySdk.open] 结果到「可用库实例」的纯分类，不碰 Android Context，
+ * 所以能在纯 JVM 单元测试里覆盖。
+ *
+ * 只有 Ready 才算成功；另外三种都意味着「需要用户先点头」或「确实不可用」，
+ * 统一返回 null，由调用方转成用户可见的提示。
+ */
+internal fun classifyLibraryOpen(opened: LibraryOpen, via: String): ModelLibrary? = when (opened) {
+    is LibraryOpen.Ready -> {
+        Log.i(OPS_TAG, "$via ready, location=${opened.location}, status=${opened.status}")
+        opened.library
+    }
+    is LibraryOpen.Rejected -> {
+        Log.e(OPS_TAG, "$via rejected: ${opened.error.code} ${opened.error.message}", opened.error.cause)
+        null
+    }
+    is LibraryOpen.RequiresConfirmation -> {
+        Log.w(OPS_TAG, "$via needs confirmation(foreign), location=${opened.location}, entries=${opened.foreignEntries}")
+        null
+    }
+    is LibraryOpen.RequiresIdentityConfirmation -> {
+        Log.w(
+            OPS_TAG,
+            "$via needs confirmation(identity), location=${opened.location}, " +
+                "stored=${opened.storedLibraryId}, current=${opened.currentLibraryId}",
+        )
+        null
+    }
+}
+
+private const val OPS_TAG = "YiModel"

@@ -44,6 +44,12 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    // 纯 JVM 单测里 android.util.Log 没有真实实现，放开默认值返回，
+    // 否则 classifyLibraryOpen 这类只做日志的路径会直接抛 not mocked。
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -88,4 +94,5 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
     // AGP 9 内置 Kotlin 不再为 kotlin("test") 自动接线，直接用 JUnit4。
     testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.kotlinx.coroutines.test)
 }

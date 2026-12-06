@@ -10,6 +10,11 @@ versioning follows [SemVer](https://semver.org/).
   `openWithConfirmation`）。模型库目录里出现陌生内容、或库身份与记录不一致时，
   不再直接抛「模型库不可用」，而是弹窗说明后果，由用户决定是否继续。
   拒绝时不覆盖库身份文件，下载入口报「模型库未就绪：需要先确认目录」。
+### Added
+- 补上 `adopt()` 与确认闸门的单元测试（`ClassifyLibraryOpenTest` 4 例、
+  `LibraryConfirmationGateTest` 6 例）。为此把 `adopt()` 的分类部分抽成不依赖
+  Context 的顶层函数 `classifyLibraryOpen()`，把「挂起等答复」抽成
+  `LibraryConfirmationGate`，两者都能在纯 JVM 里测。
 ### Changed
 - ModelShelf 升级到 `0.1.0-beta.20`（aar `7abfa057…051f`、jar `6f097add…e840`）。
   `ModelShelfInstaller.library()` 改为返回可空的库实例，四种 `LibraryOpen`

@@ -16,7 +16,6 @@ import com.yi.app.engine.TranslationEvent
 import com.yi.app.settings.AppSettings
 import com.yi.app.settings.SettingsRepository
 import com.modelshelf.sdk.LibraryConfirmation
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -129,27 +128,14 @@ class TranslationViewModel(
      * 模型库需要用户点头时（目录里有陌生内容 / 库身份变了）把请求抛给 UI，
      * 等用户回答后由 [answerLibraryConfirm] 唤醒。
      */
-    private val _libraryConfirm = MutableStateFlow<LibraryConfirmation?>(null)
-    val libraryConfirm: StateFlow<LibraryConfirmation?> = _libraryConfirm.asStateFlow()
-    private var confirmDeferred: CompletableDeferred<Boolean>? = null
+    private val confirmGate = com.yi.app.download.LibraryConfirmationGate()
+    val libraryConfirm: StateFlow<LibraryConfirmation?> = confirmGate.pending
 
-    fun answerLibraryConfirm(accepted: Boolean) {
-        confirmDeferred?.complete(accepted)
-        confirmDeferred = null
-        _libraryConfirm.value = null
-    }
-
-    /** 供 ModelShelf 的 openWithConfirmation 回调；挂起直到用户回答。 */
-    private suspend fun awaitLibraryConfirm(confirmation: LibraryConfirmation): Boolean {
-        val deferred = CompletableDeferred<Boolean>()
-        confirmDeferred = deferred
-        _libraryConfirm.value = confirmation
-        return deferred.await()
-    }
+    fun answerLibraryConfirm(accepted: Boolean) = confirmGate.answer(accepted)
 
     /** 确保模型库已打开；需要确认时走 UI。返回 null 表示用户拒绝或库不可用。 */
     private suspend fun openLibrary(): com.modelshelf.sdk.ModelLibrary? =
-        installer.open { awaitLibraryConfirm(it) }
+        installer.open { confirmGate.await(it) }
 
     init {
         observeDownloadProgress()
