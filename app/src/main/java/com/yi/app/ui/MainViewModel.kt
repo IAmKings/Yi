@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.yi.app.download.ModelShelfInstaller
+import com.yi.app.download.hasPersistedGrant
 import com.yi.app.download.YiModel
 import com.yi.app.download.LocalModelSource
 import com.yi.app.download.InstalledModel
@@ -171,7 +172,38 @@ class TranslationViewModel(
     /** 共享目录想零拷贝，必须先拿到「所有文件访问权限」。 */
     fun allFilesAccessGranted(): Boolean = installer.sharedZeroCopyReady()
 
-    fun setStorageMode(mode: String) = viewModelScope.launch { settings.setStorageMode(mode) }
+    /**
+     * 这个 treeUri 的持久授权还在不在。卸载重装、系统设置里撤销、从备份恢复之后，
+     * DataStore 里记的 URI 还在但授权已经没了。
+     */
+    fun hasSharedGrant(treeUri: String): Boolean =
+        treeUri.isNotBlank() && hasPersistedGrant(appContext.contentResolver, treeUri)
+
+    /**
+     * 切到共享目录前必须先有可用授权 —— 没有就让调用方先去弹选择器，不能先切过去
+     * 再退回私有目录，那等于 UI 说共享、实际存私有。
+     */
+    fun setStorageMode(mode: String) {
+        if (mode == AppSettings.STORAGE_SHARED) {
+            val uri = settingsFlow.value.sharedTreeUri
+            if (!hasSharedGrant(uri)) {
+                android.util.Log.i("YiModel", "拒绝切到共享目录：还没有可用授权（uri=$uri）")
+                return
+            }
+        }
+        viewModelScope.launch { settings.setStorageMode(mode) }
+    }
+
+    /** 目录选择被取消：退回应用内部，别让 UI 停在"共享目录但实际私有"的假状态。 */
+    fun onStoragePickCancelled() {
+        val s = settingsFlow.value
+        // 已经有可用目录时取消只是"不换"，不该把现有选择丢掉。
+        if (s.storageMode == AppSettings.STORAGE_SHARED && hasSharedGrant(s.sharedTreeUri)) return
+        if (s.storageMode != AppSettings.STORAGE_PRIVATE) {
+            android.util.Log.i("YiModel", "取消选择目录，退回应用内部")
+            viewModelScope.launch { settings.setStorageMode(AppSettings.STORAGE_PRIVATE) }
+        }
+    }
 
     /**
      * 用户选好共享目录。
@@ -224,6 +256,17 @@ class TranslationViewModel(
         viewModelScope.launch {
             var firstEmission = true
             settings.settings.collect { s ->
+                // 卸载重装 / 系统设置里撤销 / 从备份恢复之后，URI 还在但授权没了。
+                // 这种时候必须退回应用内部，否则 UI 说共享、实际存私有。
+                if (s.storageMode == AppSettings.STORAGE_SHARED && !hasSharedGrant(s.sharedTreeUri)) {
+                    android.util.Log.i("YiModel", "共享目录授权已失效，退回应用内部")
+                    if (firstEmission) {
+                        firstEmission = false
+                        selectionApplied.complete(Unit)
+                    }
+                    settings.setStorageMode(AppSettings.STORAGE_PRIVATE)
+                    return@collect
+                }
                 if (applyStorageSelection(s)) {
                     if (firstEmission) selectionApplied.complete(Unit) else onStorageSelectionChanged()
                 }

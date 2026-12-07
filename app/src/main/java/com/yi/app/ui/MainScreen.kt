@@ -1,6 +1,7 @@
 package com.yi.app.ui
 
 import com.yi.app.download.YiModel
+import com.yi.app.download.suggestedPickerStartUri
 import io.github.releasekite.ReleaseKite
 import io.github.releasekite.compose.ReleaseKiteUpdateRow
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -67,11 +68,23 @@ fun MainScreen(vm: TranslationViewModel, initialSource: String? = null) {
     val dirPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
-        uri?.let {
-            if (pickerTarget == "storage") vm.onStorageDirPicked(it) else vm.onDirectoryPicked(it)
+        if (pickerTarget == "storage") {
+            if (uri != null) {
+                vm.onStorageDirPicked(uri)
+            } else {
+                // 用户取消：退回应用内部，别停在"标签说共享、实际存私有"的状态。
+                vm.onStoragePickCancelled()
+            }
+        } else {
+            uri?.let(vm::onDirectoryPicked)
         }
     }
     val onPickModelDirectory = { pickerTarget = "sideload"; dirPicker.launch(null) }
+    // 选共享目录：已有可用授权就直接切；没有就先弹选择器，默认停在「文档」。
+    val onPickStorageDirectory = {
+        pickerTarget = "storage"
+        dirPicker.launch(suggestedPickerStartUri())
+    }
 
     val engineState by vm.engineState.collectAsState()
     val transState by vm.transState.collectAsState()
@@ -462,6 +475,13 @@ fun MainScreen(vm: TranslationViewModel, initialSource: String? = null) {
                     HorizontalDivider()
                     Text("模型存放位置", style = MaterialTheme.typography.labelMedium)
                     val sharedMode = settings.storageMode == AppSettings.STORAGE_SHARED
+                    // 上次选的目录还在、授权也还活着才能直接复用，否则重新弹选择器。
+                    val canReuseShared = settings.sharedTreeUri.isNotBlank() &&
+                        vm.hasSharedGrant(settings.sharedTreeUri)
+                    val onSelectShared = {
+                        if (canReuseShared) vm.setStorageMode(AppSettings.STORAGE_SHARED)
+                        else onPickStorageDirectory()
+                    }
                     Row(
                         Modifier.fillMaxWidth().clickable { vm.setStorageMode(AppSettings.STORAGE_PRIVATE) },
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -473,24 +493,24 @@ fun MainScreen(vm: TranslationViewModel, initialSource: String? = null) {
                         Text("应用内部（默认，卸载即清理）", style = MaterialTheme.typography.bodySmall)
                     }
                     Row(
-                        Modifier.fillMaxWidth().clickable { vm.setStorageMode(AppSettings.STORAGE_SHARED) },
+                        Modifier.fillMaxWidth().clickable { onSelectShared() },
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                     ) {
                         androidx.compose.material3.RadioButton(
                             selected = sharedMode,
-                            onClick = { vm.setStorageMode(AppSettings.STORAGE_SHARED) },
+                            onClick = { onSelectShared() },
                         )
                         Text("共享目录（重装不用重下）", style = MaterialTheme.typography.bodySmall)
                     }
                     if (sharedMode) {
                         Text(
                             if (settings.sharedTreeLabel.isNotBlank()) "目录：${settings.sharedTreeLabel}"
-                            else "还没有选择目录 —— 选好之前仍放在应用内部",
+                            else "目录：已选择",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
-                                onClick = { pickerTarget = "storage"; dirPicker.launch(null) },
+                                onClick = { onPickStorageDirectory() },
                             ) { Text(if (settings.sharedTreeUri.isBlank()) "选择文件夹" else "更换文件夹") }
                             if (!allFilesGranted) {
                                 Button(onClick = {
