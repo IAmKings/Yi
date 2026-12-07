@@ -165,6 +165,26 @@ jobs:
           fi
           echo "body_fname=body.md" >> $GITHUB_OUTPUT
 
+      # ⚠️ 重发注意事项（踩过两次坑，务必先读）
+      #
+      # 1) 已存在的 Release 不会被覆盖正文。
+      #    softprops/action-gh-release 发现 tag 上已有**已发布**的 Release 时，
+      #    会打印「↪️ Using release <旧id> instead of duplicate draft <新id>」，
+      #    把刚建的、正文正确的 draft 直接删掉，然后只替换资产。
+      #    结果：新 APK 上去了，正文还是旧的。v0.2.3 那次正文空白拖了两轮才修好。
+      #
+      #    → 重发同一版本前，必须先删 Release（tag 可以留着）：
+      #        gh release delete <tag> --yes
+      #        gh run rerun <run-id>        # 或重新 push 同一个 tag
+      #
+      # 2) 不要用「删 tag 再重打」来重发。
+      #    正文抽取依赖 CHANGELOG.md 里的 `## [<version>]` 段落，而 tag 必须等于
+      #    `v` + versionName（上面第 12 步会校验）。移动 tag 会让同一个版本号
+      #    对应两个不同的 commit，事后很难说清哪个才是真的。
+      #
+      # 3) body_path 指的文件由「Extract version/tag info」步骤生成，
+      #    抽不到对应段落时会退化成一条指向 CHANGELOG.md 的说明——不会是空正文，
+      #    但如果发现 Releases 里只剩一条链接，说明 CHANGELOG 漏写了该版本小节。
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
