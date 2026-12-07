@@ -2,6 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+      共享目录（SAF tree）想零拷贝直接把 .gguf 交给 llama.kt，必须有这个权限：
+      ModelShelf 的 SafPathStore 在 API 30+ 用 Environment.isExternalStorageManager()
+      判断能否把 treeUri 还原成真实路径，没有权限就只能给 /proc/self/fd/N，
+      而 FUSE 下按路径重开 fd 会被拒。不申请也能用，只是共享目录里的模型读不了。
+    -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
     <application
         android:name=".YiApp"
         android:label="@string/app_name"

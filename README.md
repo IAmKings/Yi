@@ -46,6 +46,48 @@
 
 ---
 
+## 模型存放位置（应用内部 / 共享目录）
+
+设置里可以选模型放在哪：
+
+| 选项 | 实际位置 | 卸载后 | 读取方式 |
+|---|---|---|---|
+| 应用内部（默认） | `files/ModelLibrary/packages/<contentId>/payload/` | 一起删掉 | 私有真实路径，零拷贝 |
+| 共享目录 | 用户选的 SAF 目录 | 保留 | 需「所有文件访问权限」，仍是零拷贝 |
+
+共享目录的意义是**重装不用重下 440MB**。它能不能零拷贝，取决于一个系统权限：
+
+ModelShelf 的 `SafPathStore.realPath()` 在 API 30+ 会先查
+`Environment.isExternalStorageManager()`。拿到「所有文件访问权限」时它能把
+`treeUri` 还原成真实路径，`openModel().nativePath()` 就直接是可用路径；拿不到时
+只能给 `/proc/self/fd/N`，而 FUSE 下按路径重开 fd 会被拒，llama.kt 的 mmap 就失败。
+
+所以设置页在共享模式下会显示「去授权」按钮，跳
+`Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`（少数 ROM 没有按包名的
+入口时退回总列表）。授权状态在每次回到前台时重查一次。
+
+无论是哪种位置，真机上实测同一句译文两个位置都是 2–4 tok/s，零拷贝没有带来速度损失。
+
+四个实现细节，都是踩过才发现的：
+
+- **必须走五参数 `ModelLibrarySdk.open()`**。`open(ctx, selection)` 这个便捷重载把
+  `allowAllFilesPath` 固定成 `false`，于是 `realPath()` 永远返回 null，即使已经拿到
+  「所有文件访问权限」也只能拿到 `/proc/self/fd/N`，加载直接失败。零拷贝要显式传
+  `open(ctx, selection, acceptForeign, acceptIdentityChanged, allowAllFilesPath)`。
+- **持久化授权要连写一起拿**。`LibraryOpener` 筛已持久化的授权时会检查
+  `UriPermission.isWritePermission()`，只请求读权限会被判成「持久授权已失效」。
+  代码里先请求读写，抛异常再退回只读。
+- **持久化授权由我们自己做**。SAF 的临时授权只活到进程结束，如果等下次启动再让
+  ModelShelf 去 `takePersistableUriPermission`，那时已经没有权限可拿了。因此在
+  选择目录的回调里立刻持久化，ModelShelf 打开时再 take 一次是幂等的。
+- **只把开关切到共享但还没选目录时，仍按应用内部处理**，避免库直接报
+  `DIRECTORY_AUTH_REQUIRED` 让用户看见"模型库打不开"。
+
+重选同一个目录时会强制重建库实例：授权位可能刚从只读升成读写，而
+`StorageSelection` 相等，不强制就会一直沿用旧授权。
+
+换位置不会自动搬迁已装的模型，需要在新位置重新下载——设置里也写了这句。
+
 ## 构建与运行
 
 ```bash

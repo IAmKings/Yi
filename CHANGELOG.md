@@ -6,6 +6,41 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+### Added
+- **模型可以存到用户自选的共享目录**，重装不用重下 440MB。设置里新增「模型存放位置」
+  单选，选共享目录后可用系统目录选择器挑文件夹。
+- **「去授权」按钮**：共享目录想零拷贝必须有「所有文件访问权限」
+  （`MANAGE_EXTERNAL_STORAGE`）。ModelShelf 的 `SafPathStore.realPath()` 在 API 30+
+  靠 `Environment.isExternalStorageManager()` 决定能否把 `treeUri` 还原成真实路径，
+  没有权限只能给 `/proc/self/fd/N`，FUSE 下 llama.kt 的 mmap 会失败。按钮直接跳
+  `ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`，不用用户自己去翻系统设置；
+  授权状态在回到前台时刷新。放不了按包名入口的 ROM 会退回总列表。
+- 加载失败时若判定是「共享目录但没授权」，错误信息会直接给出授权指引，而不是抛原始异常。
+
+### Changed
+- **ModelShelf 升级到 0.1.0 正式版**（原 0.1.0-beta.20）。SAF 共享目录 +
+  多 App 读同一份实体、`pathFor()` 按子集复制、`cache()` 体积策略都在正式契约里。
+  `SharedTree` 的持久化授权由库内部 `LibraryOpener` 调用
+  `takePersistableUriPermission` 完成。
+- 目录选择器原来只服务「侧载导入」，现在按用途分流（`pickerTarget`）。
+
+### Fixed
+- 切换存储位置后旧库实例仍指向老目录：`ModelShelfInstaller.applySelection()` 在位置
+  变化时丢弃并重建库实例，冷启动改为等存储位置定了再探模型库（此前会先按默认私有
+  目录白开一次）。
+- **共享目录实际拿不到真实路径**：`ModelLibrarySdk.open(ctx, selection)` 这个便捷
+  重载把 `allowAllFilesPath` 固定成 `false`，`SafPathStore.realPath()` 因此恒返回
+  null，`nativePath()` 退化成 `/proc/self/fd/N`，llama.kt 报
+  `lm_gguf_init_from_file: failed to open GGUF file '/proc/self/fd/N'`。改为按需走
+  五参数重载显式打开该开关，并把手写的「先问用户再带标志重开」从
+  `openWithConfirmation` 换成两步 `open()`（后者没有暴露这个开关）。
+- **持久化授权只拿读不生效**：`LibraryOpener` 筛已持久化授权时会调
+  `UriPermission.isWritePermission()`，只请求 `FLAG_GRANT_READ_URI_PERMISSION`
+  会被判成「共享目录的持久授权已失效」。改为读写一起请求，失败再退回只读。
+- 重选同一个目录时不重建库实例：授权位刚从只读升成读写、`StorageSelection` 却相等，
+  旧实例会一直沿用旧授权；`applySelection(force = true)` 强制重建。
+
 ## [0.2.3] - 2026-12-07
 ### Changed
 - **构建链改用浅克隆，仓库体积从 940M 降到 263M**。llama.cpp 的完整 git 历史

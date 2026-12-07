@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.yi.app.engine.Languages
+import com.yi.app.settings.AppSettings
 
 fun formatBytes(b: Long): String = when {
     b >= (1L shl 30) -> "%.2f GB".format(b / 1073741824.0)
@@ -61,10 +62,16 @@ fun formatBytes(b: Long): String = when {
 
 @Composable
 fun MainScreen(vm: TranslationViewModel, initialSource: String? = null) {
+    // 同一个 SAF 选择器有两个用途：导入侧载权重、选共享目录。用这个标记分流。
+    var pickerTarget by remember { mutableStateOf("sideload") }
     val dirPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
-    ) { uri -> uri?.let(vm::onDirectoryPicked) }
-    val onPickModelDirectory = { dirPicker.launch(null) }
+    ) { uri ->
+        uri?.let {
+            if (pickerTarget == "storage") vm.onStorageDirPicked(it) else vm.onDirectoryPicked(it)
+        }
+    }
+    val onPickModelDirectory = { pickerTarget = "sideload"; dirPicker.launch(null) }
 
     val engineState by vm.engineState.collectAsState()
     val transState by vm.transState.collectAsState()
@@ -127,6 +134,19 @@ fun MainScreen(vm: TranslationViewModel, initialSource: String? = null) {
     var targetLangOpen by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
+
+    // 「所有文件访问权限」只能由用户在系统设置里给，所以每次回到前台重查一次。
+    var allFilesGranted by remember { mutableStateOf(vm.allFilesAccessGranted()) }
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val permObs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                allFilesGranted = vm.allFilesAccessGranted()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(permObs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(permObs) }
+    }
+    val appCtx = androidx.compose.ui.platform.LocalContext.current
 
     Column(
         modifier = Modifier.fillMaxSize().systemBarsPadding().padding(16.dp),
@@ -437,6 +457,74 @@ fun MainScreen(vm: TranslationViewModel, initialSource: String? = null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { vm.download() }) { Text("下载/校验") }
                         OutlinedButton(onClick = { vm.deleteModel() }) { Text("删除模型") }
+                    }
+
+                    HorizontalDivider()
+                    Text("模型存放位置", style = MaterialTheme.typography.labelMedium)
+                    val sharedMode = settings.storageMode == AppSettings.STORAGE_SHARED
+                    Row(
+                        Modifier.fillMaxWidth().clickable { vm.setStorageMode(AppSettings.STORAGE_PRIVATE) },
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(
+                            selected = !sharedMode,
+                            onClick = { vm.setStorageMode(AppSettings.STORAGE_PRIVATE) },
+                        )
+                        Text("应用内部（默认，卸载即清理）", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().clickable { vm.setStorageMode(AppSettings.STORAGE_SHARED) },
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(
+                            selected = sharedMode,
+                            onClick = { vm.setStorageMode(AppSettings.STORAGE_SHARED) },
+                        )
+                        Text("共享目录（重装不用重下）", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (sharedMode) {
+                        Text(
+                            if (settings.sharedTreeLabel.isNotBlank()) "目录：${settings.sharedTreeLabel}"
+                            else "还没有选择目录 —— 选好之前仍放在应用内部",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { pickerTarget = "storage"; dirPicker.launch(null) },
+                            ) { Text(if (settings.sharedTreeUri.isBlank()) "选择文件夹" else "更换文件夹") }
+                            if (!allFilesGranted) {
+                                Button(onClick = {
+                                    val pkg = android.net.Uri.parse("package:" + appCtx.packageName)
+                                    val jump = android.content.Intent(
+                                        android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                        pkg,
+                                    )
+                                    runCatching { appCtx.startActivity(jump) }.onFailure {
+                                        // 少数 ROM 没有按包名的入口，退回总列表。
+                                        runCatching {
+                                            appCtx.startActivity(
+                                                android.content.Intent(
+                                                    android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }) { Text("去授权") }
+                            }
+                        }
+                        Text(
+                            if (allFilesGranted) {
+                                "已授权：模型直接从共享目录读取，不额外占用应用空间。"
+                            } else {
+                                "需要「所有文件访问权限」才能直接读共享目录里的权重；" +
+                                    "未授权时模型无法直接从该目录加载。"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            "换位置后已装的模型不会自动搬过去，需要在新位置重新下载。",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
 
                     HorizontalDivider()

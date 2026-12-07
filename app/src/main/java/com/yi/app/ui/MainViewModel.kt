@@ -16,13 +16,16 @@ import com.yi.app.engine.TranslationEngine
 import com.yi.app.engine.TranslationEvent
 import com.yi.app.settings.AppSettings
 import com.yi.app.settings.SettingsRepository
+import com.modelshelf.core.StorageSelection
 import com.modelshelf.sdk.LibraryConfirmation
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -125,6 +128,10 @@ class TranslationViewModel(
     private val installer = ModelShelfInstaller(appContext)
     @Volatile private var activeModelPath: String? = null
 
+    /** 存储位置定下来之前不碰模型库；冷启动的两条探测都在等它。 */
+    private val selectionApplied = CompletableDeferred<Unit>()
+    @Volatile private var appliedSelection: StorageSelection? = null
+
     /**
      * 模型库需要用户点头时（目录里有陌生内容 / 库身份变了）把请求抛给 UI，
      * 等用户回答后由 [answerLibraryConfirm] 唤醒。
@@ -134,16 +141,100 @@ class TranslationViewModel(
 
     fun answerLibraryConfirm(accepted: Boolean) = confirmGate.answer(accepted)
 
+    /**
+     * 把设置里的存储位置应用到 installer。真的变了才返回 true。
+     *
+     * 共享目录的判定标准是「选了 shared 且有 URI」——只切到 shared 但还没选目录时
+     * 仍然按私有目录处理，避免库在无 URI 的情况下报 AUTH_REQUIRED。
+     */
+    private fun applyStorageSelection(s: AppSettings, force: Boolean = false): Boolean {
+        val next = com.yi.app.download.storageSelectionOf(s.storageMode, s.sharedTreeUri)
+        if (!force && next == appliedSelection) return false
+        appliedSelection = next
+        installer.applySelection(next, force)
+        return true
+    }
+
+    /** 换了存放位置：旧库实例绑在旧目录上，模型也得重新解析。 */
+    private fun onStorageSelectionChanged() {
+        viewModelScope.launch {
+            engine.unload()
+            loaded = false
+            activeModelPath = null
+            val existing = withContext(Dispatchers.IO) {
+                runCatching { installer.installedPath() }.getOrNull()
+            }
+            if (existing != null) tryLoad() else _engineState.value = EngineUiState.NoModel
+        }
+    }
+
+    /** 共享目录想零拷贝，必须先拿到「所有文件访问权限」。 */
+    fun allFilesAccessGranted(): Boolean = installer.sharedZeroCopyReady()
+
+    fun setStorageMode(mode: String) = viewModelScope.launch { settings.setStorageMode(mode) }
+
+    /**
+     * 用户选好共享目录。
+     *
+     * 持久化授权必须在这里做：SAF 的临时授权只活到进程结束，等下次启动再让
+     * ModelShelf 去 take 就已经没有权限可拿了。ModelShelf 打开时也会 take 一次，
+     * 那时是幂等的。
+     */
+    fun onStorageDirPicked(uri: android.net.Uri) {
+        viewModelScope.launch {
+            // ModelShelf 筛选已持久化的授权时要求 isWritePermission()，只申请读会被判成「授权失效」。
+            // 文档选择器给的是读写，所以优先读+写；万一只给了读，退回到只读。
+            val both = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching {
+                appContext.contentResolver.takePersistableUriPermission(uri, both)
+            }.recoverCatching {
+                android.util.Log.w("YiModel", "读写授权失败，退回只读", it)
+                appContext.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }.onFailure { android.util.Log.w("YiModel", "takePersistableUriPermission 失败", it) }
+
+            val label = withContext(Dispatchers.IO) {
+                runCatching {
+                    androidx.documentfile.provider.DocumentFile.fromTreeUri(appContext, uri)?.name
+                }.getOrNull()
+            } ?: uri.lastPathSegment.orEmpty()
+
+            settings.setSharedTree(uri.toString(), label)
+            settings.setStorageMode(AppSettings.STORAGE_SHARED)
+
+            // 重选同一个目录时 StorageSelection 不变、DataStore 也不会发新值，
+            // 但刚拿到的授权位可能刚从只读升成读写 —— 强制重建库实例再重新解析模型。
+            applyStorageSelection(settings.settings.first(), force = true)
+            onStorageSelectionChanged()
+        }
+    }
+
     /** 确保模型库已打开；需要确认时走 UI。返回 null 表示用户拒绝或库不可用。 */
     private suspend fun openLibrary(): com.modelshelf.sdk.ModelLibrary? =
         installer.open { confirmGate.await(it) }
 
     init {
         observeDownloadProgress()
+        // 存储位置先定下来。放在最前面是必要的：下面两条冷启动探测都会经
+        // `installedPath()` 打开模型库，位置没定就会按默认私有目录白开一次，
+        // 用户设成共享目录后还得关掉重开。
+        viewModelScope.launch {
+            var firstEmission = true
+            settings.settings.collect { s ->
+                if (applyStorageSelection(s)) {
+                    if (firstEmission) selectionApplied.complete(Unit) else onStorageSelectionChanged()
+                }
+                firstEmission = false
+            }
+        }
         // Cold start priority: (1) app-storage verified model → load immediately;
         // (2) saved directory → re-import from it; (3) nothing → stay NoModel
         // (the UI shows directory-pick first, download second).
         viewModelScope.launch {
+            selectionApplied.await()
             installed.collect { list ->
                 val mine = list.firstOrNull { it.id == spec.id }
                 when {
@@ -156,6 +247,7 @@ class TranslationViewModel(
         // ModelShelf 安装的权重登记在它自己的库里、目录侧载的 gguf 两边都不登记。
         // 不在这里主动探一次，下载或侧载成功之后重启仍会显示"模型未安装"。
         viewModelScope.launch {
+            selectionApplied.await()
             if (loaded) return@launch
             val viaShelf = withContext(Dispatchers.IO) {
                 runCatching { installer.installedPath() }.getOrNull()
@@ -367,7 +459,13 @@ class TranslationViewModel(
             loaded = true
             _engineState.value = EngineUiState.Ready(result.backend)
         } catch (e: Exception) {
-            _engineState.value = EngineUiState.LoadFailed(e.message ?: e.javaClass.simpleName)
+            val raw = e.message ?: e.javaClass.simpleName
+            val cfg = settingsFlow.value
+            val sharedButNoPerm = AppSettings.isSharedReady(cfg.storageMode, cfg.sharedTreeUri) &&
+                !allFilesAccessGranted()
+            _engineState.value = EngineUiState.LoadFailed(
+                if (sharedButNoPerm) "共享目录加载失败，请先在设置里授予「所有文件访问权限」（$raw）" else raw,
+            )
         }
     }
 

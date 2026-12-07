@@ -10,7 +10,7 @@ kotlinx-serialization = "1.9.0"
 kotlinx-coroutines = "1.10.2"
 core-ktx = "1.17.0"
 releasekite = "v0.3.0"
-modelshelf = "0.1.0-beta.20"
+modelshelf = "0.1.0"
 
 [libraries]
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }

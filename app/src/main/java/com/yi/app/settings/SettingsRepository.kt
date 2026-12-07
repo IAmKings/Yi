@@ -20,7 +20,22 @@ data class AppSettings(
     val maxTokens: Int = 1024,
     val contextSize: Int = 4096,
     val downloadHost: String = "huggingface.co",
-)
+    /** `private` = 应用私有目录；`shared` = 用户选的共享目录（SAF tree）。 */
+    val storageMode: String = STORAGE_PRIVATE,
+    /** 共享目录的 SAF tree URI；只在 [storageMode] 为 `shared` 时有意义。 */
+    val sharedTreeUri: String = "",
+    /** 共享目录的显示名，仅用于界面展示。 */
+    val sharedTreeLabel: String = "",
+) {
+    companion object {
+        const val STORAGE_PRIVATE = "private"
+        const val STORAGE_SHARED = "shared"
+
+        /** 共享目录「真的能用」需要同时有条目和 URI。 */
+        fun isSharedReady(storageMode: String, sharedTreeUri: String): Boolean =
+            storageMode == STORAGE_SHARED && sharedTreeUri.isNotBlank()
+    }
+}
 
 class SettingsRepository(private val context: Context) {
     private object Keys {
@@ -33,6 +48,9 @@ class SettingsRepository(private val context: Context) {
         val LAST_SOURCE = stringPreferencesKey("last_source")
         val LAST_OUTPUT = stringPreferencesKey("last_output")
         val LAST_STATS = stringPreferencesKey("last_stats")
+        val STORAGE_MODE = stringPreferencesKey("storage_mode")
+        val TREE_URI = stringPreferencesKey("shared_tree_uri")
+        val TREE_LABEL = stringPreferencesKey("shared_tree_label")
     }
 
     val settings: Flow<AppSettings> = context.settingsStore.data.map { p ->
@@ -43,6 +61,9 @@ class SettingsRepository(private val context: Context) {
             maxTokens = p[Keys.MAX_TOKENS] ?: 1024,
             contextSize = p[Keys.CTX] ?: 4096,
             downloadHost = p[Keys.HOST] ?: "huggingface.co",
+            storageMode = p[Keys.STORAGE_MODE] ?: AppSettings.STORAGE_PRIVATE,
+            sharedTreeUri = p[Keys.TREE_URI] ?: "",
+            sharedTreeLabel = p[Keys.TREE_LABEL] ?: "",
         )
     }
 
@@ -52,6 +73,14 @@ class SettingsRepository(private val context: Context) {
     suspend fun setMaxTokens(v: Int) = context.settingsStore.edit { it[Keys.MAX_TOKENS] = v }
     suspend fun setContextSize(v: Int) = context.settingsStore.edit { it[Keys.CTX] = v }
     suspend fun setDownloadHost(v: String) = context.settingsStore.edit { it[Keys.HOST] = v }
+
+    suspend fun setStorageMode(v: String) = context.settingsStore.edit { it[Keys.STORAGE_MODE] = v }
+
+    /** 记下用户选的共享目录。授权本身由 [com.yi.app.download.ModelShelfInstaller] 打开时持久化。 */
+    suspend fun setSharedTree(uri: String, label: String) = context.settingsStore.edit {
+        it[Keys.TREE_URI] = uri
+        it[Keys.TREE_LABEL] = label
+    }
 
     // ---- last translation snapshot (cross-process restore) ----
     private val L_SRC = stringPreferencesKey("last_source")

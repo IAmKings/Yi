@@ -44,9 +44,13 @@ object YiModel {
 /**
  * 模型下载 / 校验 / 存放全部交给 ModelShelf。
  *
- * 存储用 [StorageSelection.AppPrivate]：ModelShelf 的 `PrivatePathStore.realPath()`
- * 返回真实绝对路径，所以 `openModel().nativePath()` 能直接喂给 llama.kt —— 既不需要
- * 额外拷贝 440MB，也避开了 SAF/FUSE 下 `/proc/self/fd` 无法重开的平台限制。
+ * 支持两种存储位置，由 [applySelection] 切换：
+ * - [StorageSelection.AppPrivate]：私有目录，`realPath()` 恒有值，零拷贝。
+ * - [StorageSelection.SharedTree]：用户选的共享目录。零拷贝的**前提**是拿到
+ *   「所有文件访问权限」——ModelShelf 的 `SafPathStore.realPath()` 在 API 30+
+ *   会先查 `Environment.isExternalStorageManager()`，没有权限直接返回 null，
+ *   此时 `nativePath()` 退化成 `/proc/self/fd/N`，而 FUSE 下按路径重开 fd 会被拒，
+ *   llama.kt 的 mmap 大概率失败。所以共享模式下必须引导用户去授权。
  */
 class ModelShelfInstaller(private val context: Context) {
 
@@ -59,29 +63,81 @@ class ModelShelfInstaller(private val context: Context) {
 
     private var library: ModelLibrary? = null
 
+    /** 当前打开模型库用的选择；切换位置时会整体重置库实例。 */
+    private var selection: StorageSelection = StorageSelection.AppPrivate
+
+    /** 换存储位置：库实例绑在旧位置的文件上，必须丢弃重建。 */
+    /**
+     * [force] 用于「重选同一个目录」：授权位可能刚从只读升成读写，StorageSelection 没变，
+     * 但旧的库实例绑的还是旧授权，必须丢掉重建，否则会一直报「持久授权已失效」。
+     */
+    fun applySelection(next: StorageSelection, force: Boolean = false) {
+        if (!force && next == selection) return
+        close()
+        selection = next
+        Log.i(TAG, "storage selection -> $next (force=$force)")
+    }
+
+    /** 供界面判断「共享目录是否真的零拷贝」；仅 API 30+ 有意义。 */
+    fun sharedZeroCopyReady(): Boolean =
+        android.os.Build.VERSION.SDK_INT >= 30 &&
+            runCatching { android.os.Environment.isExternalStorageManager() }.getOrDefault(false)
+
+    /**
+     * `ModelLibrarySdk.open(ctx, selection)` 是便捷重载，它把 `allowAllFilesPath`
+     * 固定成 false —— 共享目录下 `SafPathStore.realPath()` 因此恒返回 null，
+     * `nativePath()` 退化成 `/proc/self/fd/N`，llama.kt 按路径重开 fd 会被拒，
+     * mmap 直接失败。零拷贝必须显式走五参数重载，第三位单独打开。
+     */
+    private fun allowAllFilesPath(): Boolean =
+        selection is StorageSelection.SharedTree && sharedZeroCopyReady()
+
+    /** 第一次打开：什么都不预先接受，交给库判定需不需要用户点头。 */
+    private fun openOnce(): LibraryOpen =
+        ModelLibrarySdk.open(context, selection, false, false, allowAllFilesPath())
+
+    /** 用户点头之后带标志重开：只接受他刚确认的那一类。 */
+    private fun reopenAccepted(confirmation: LibraryConfirmation): LibraryOpen =
+        ModelLibrarySdk.open(
+            context,
+            selection,
+            confirmation is LibraryConfirmation.ForeignEntries,
+            confirmation is LibraryConfirmation.IdentityChanged,
+            allowAllFilesPath(),
+        )
     /**
      * 直接打开，不做任何确认。目录里有陌生内容或库身份变了时返回 null——
      * 这两种情况需要用户点头，走 [open]。
      */
     private fun library(): ModelLibrary? {
         library?.let { return it }
-        return adopt(ModelLibrarySdk.open(context, StorageSelection.AppPrivate), "open")
+        return adopt(openOnce(), "open")
     }
 
     /**
-     * 带确认地打开：ModelShelf 把「问用户 → 带标志重开」的往返收在库内，
-     * 这里只需要回答是/否。[confirm] 可能在任意线程被调用。
+     * 带确认地打开：第一次不预先接受任何东西，库返回「需要确认」时问用户，
+     * 得到肯定回答后只带上那一类标志重开。
      *
      * 用户拒绝时返回 null，调用方按「模型库不可用」处理即可，不会死循环。
      */
     suspend fun open(confirm: suspend (LibraryConfirmation) -> Boolean): ModelLibrary? {
         library?.let { return it }
-        val opened = ModelLibrarySdk.openWithConfirmation(
-            context,
-            StorageSelection.AppPrivate,
-            confirm,
-        )
-        return adopt(opened, "openWithConfirmation")
+        val first = openOnce()
+        adopt(first, "open")?.let { return it }
+
+        val pending = when (first) {
+            is LibraryOpen.RequiresConfirmation ->
+                LibraryConfirmation.ForeignEntries(first.location, first.foreignEntries)
+            is LibraryOpen.RequiresIdentityConfirmation ->
+                LibraryConfirmation.IdentityChanged(
+                    first.location,
+                    first.storedLibraryId,
+                    first.currentLibraryId,
+                )
+            else -> return null
+        }
+        if (!confirm(pending)) return null
+        return adopt(reopenAccepted(pending), "open(reconfirmed)")
     }
 
     /** 把 [LibraryOpen] 收成可用的库实例；需要用户确认的情况一律返回 null。 */
@@ -94,7 +150,13 @@ class ModelShelfInstaller(private val context: Context) {
         if (lib.query(ref) !is PackageState.Ready) return null
         val handle = runCatching { lib.openModel(ref) }.getOrNull() ?: return null
         return try {
-            handle.nativePath()
+            val path = handle.nativePath()
+            // /proc/self/fd/N 说明 ModelShelf 没拿到真实路径（通常是缺「所有文件访问权限」）。
+            // 仍交给上层尝试，但把这一事实记下来，免得加载失败时无从判断。
+            if (path != null && path.startsWith("/proc/self/fd/")) {
+                Log.w(TAG, "nativePath 是 fd 代理（缺所有文件访问权限？）path=$path")
+            }
+            path
         } catch (_: Exception) {
             null
         } finally {
