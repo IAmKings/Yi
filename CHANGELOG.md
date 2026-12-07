@@ -6,6 +6,23 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-07
+### Changed
+- **构建链改用浅克隆，仓库体积从 940M 降到 263M**。llama.cpp 的完整 git 历史
+  占了 516MB，而构建只用 pin 住的那个 commit。三个 third_party 子模块加上
+  `shallow = true`，两个 workflow 改成显式
+  `git submodule update --init --recursive --depth 1`。
+  `.git` 从 528M 降到 64M，CI 里 `actions/checkout` 从一分钟级降到 1 秒、
+  子模块拉取 9 秒。
+  副作用：浅克隆下 `git rev-list --count HEAD` 只能数到 1，而 `bootstrap.sh`
+  用它生成 build-info.cpp 的版本号，因此加了 `LM_BUILD_NUMBER` 覆盖入口，
+  CI 传入 pin 那个 commit 的真实计数（`c926ad0` = 9769）。**换 llama.cpp pin
+  时必须同步改 workflow 里的这个值。**
+- 不再入库 136 个 `ggml-vulkan/shaders/*.comp.cpp`（201MB 生成物）。它们由
+  bootstrap 从 `.comp` 重建，首次构建会多花约两分钟。
+
+本版无用户可见的功能变化，仅用于验证新构建链能完整走通发布流程。
+
 ## [0.2.2] - 2026-12-07
 ### Added
 - **接入 ModelShelf 的目录确认流程**（`0.1.0-beta.20` 的
