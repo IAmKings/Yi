@@ -131,7 +131,7 @@ class TranslationViewModel(
 
     /** 存储位置定下来之前不碰模型库；冷启动的两条探测都在等它。 */
     private val selectionApplied = CompletableDeferred<Unit>()
-    @Volatile private var appliedSelection: StorageSelection? = null
+    @Volatile private var appliedTarget: com.yi.app.download.StoreTarget? = null
 
     /**
      * 模型库需要用户点头时（目录里有陌生内容 / 库身份变了）把请求抛给 UI，
@@ -145,15 +145,28 @@ class TranslationViewModel(
     /**
      * 把设置里的存储位置应用到 installer。真的变了才返回 true。
      *
-     * 共享目录的判定标准是「选了 shared 且有 URI」——只切到 shared 但还没选目录时
-     * 仍然按私有目录处理，避免库在无 URI 的情况下报 AUTH_REQUIRED。
+     * 共享目录有两条路：选过目录走 SharedTree，没选过走 ModelShelf 的默认位置
+     * `Documents/ModelLibrary`（全盘权限下直接给绝对路径）。
      */
     private fun applyStorageSelection(s: AppSettings, force: Boolean = false): Boolean {
-        val next = com.yi.app.download.storageSelectionOf(s.storageMode, s.sharedTreeUri)
-        if (!force && next == appliedSelection) return false
-        appliedSelection = next
+        val next = com.yi.app.download.storeTargetOf(s.storageMode, s.sharedTreeUri)
+        if (!force && next == appliedTarget) return false
+        appliedTarget = next
         installer.applySelection(next, force)
         return true
+    }
+
+    /**
+     * 目标模式有没有**能打开**的前提数据。
+     *
+     * 只管数据完整性，不管权限：自选目录必须有 URI 且授权还在；默认位置没有任何
+     * 用户数据可缺，权限问题由设置页的「去授权」提示和加载失败信息来暴露，不在这里
+     * 静默拒绝 —— 静默拒绝会让按钮看起来失灵。
+     */
+    private fun canUseMode(mode: String, s: AppSettings): Boolean = when (mode) {
+        AppSettings.STORAGE_SHARED ->
+            s.sharedTreeUri.isNotBlank() && hasSharedGrant(s.sharedTreeUri)
+        else -> true
     }
 
     /** 换了存放位置：旧库实例绑在旧目录上，模型也得重新解析。 */
@@ -184,10 +197,12 @@ class TranslationViewModel(
      * 再退回私有目录，那等于 UI 说共享、实际存私有。
      */
     fun setStorageMode(mode: String) {
-        if (mode == AppSettings.STORAGE_SHARED) {
-            val uri = settingsFlow.value.sharedTreeUri
-            if (!hasSharedGrant(uri)) {
-                android.util.Log.i("YiModel", "拒绝切到共享目录：还没有可用授权（uri=$uri）")
+        if (AppSettings.isSharedMode(mode)) {
+            // 目标模式要用的数据可能和当前模式不一样（比如从默认位置切到自选目录），
+            // 所以按目标模式本身判断。
+            val s = settingsFlow.value.copy(storageMode = mode)
+            if (!canUseMode(mode, s)) {
+                android.util.Log.i("YiModel", "拒绝切到 $mode：缺少可用的目录授权（uri=${s.sharedTreeUri}）")
                 return
             }
         }
@@ -197,8 +212,9 @@ class TranslationViewModel(
     /** 目录选择被取消：退回应用内部，别让 UI 停在"共享目录但实际私有"的假状态。 */
     fun onStoragePickCancelled() {
         val s = settingsFlow.value
-        // 已经有可用目录时取消只是"不换"，不该把现有选择丢掉。
-        if (s.storageMode == AppSettings.STORAGE_SHARED && hasSharedGrant(s.sharedTreeUri)) return
+        // 已经有了可用位置（选过目录，或有全盘权限走默认路径）时，取消只是"不换"，
+        // 不该把现有选择丢掉。
+        if (AppSettings.isSharedMode(s.storageMode) && canUseMode(s.storageMode, s)) return
         if (s.storageMode != AppSettings.STORAGE_PRIVATE) {
             android.util.Log.i("YiModel", "取消选择目录，退回应用内部")
             viewModelScope.launch { settings.setStorageMode(AppSettings.STORAGE_PRIVATE) }
@@ -258,7 +274,7 @@ class TranslationViewModel(
             settings.settings.collect { s ->
                 // 卸载重装 / 系统设置里撤销 / 从备份恢复之后，URI 还在但授权没了。
                 // 这种时候必须退回应用内部，否则 UI 说共享、实际存私有。
-                if (s.storageMode == AppSettings.STORAGE_SHARED && !hasSharedGrant(s.sharedTreeUri)) {
+                if (s.storageMode == AppSettings.STORAGE_SHARED && !canUseMode(s.storageMode, s)) {
                     android.util.Log.i("YiModel", "共享目录授权已失效，退回应用内部")
                     if (firstEmission) {
                         firstEmission = false
@@ -504,7 +520,7 @@ class TranslationViewModel(
         } catch (e: Exception) {
             val raw = e.message ?: e.javaClass.simpleName
             val cfg = settingsFlow.value
-            val sharedButNoPerm = AppSettings.isSharedReady(cfg.storageMode, cfg.sharedTreeUri) &&
+            val sharedButNoPerm = AppSettings.isSharedMode(cfg.storageMode) &&
                 !allFilesAccessGranted()
             _engineState.value = EngineUiState.LoadFailed(
                 if (sharedButNoPerm) "共享目录加载失败，请先在设置里授予「所有文件访问权限」（$raw）" else raw,

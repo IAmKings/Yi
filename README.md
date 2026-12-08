@@ -48,52 +48,55 @@
 
 ## 模型存放位置（应用内部 / 共享目录）
 
-设置里可以选模型放在哪：
+设置里可以选三档：
 
-| 选项 | 实际位置 | 卸载后 | 读取方式 |
+| 选项 | 实际位置 | 卸载后 | 需要什么 |
 |---|---|---|---|
-| 应用内部（默认） | `files/ModelLibrary/packages/<contentId>/payload/` | 一起删掉 | 私有真实路径，零拷贝 |
-| 共享目录 | 用户选的 SAF 目录 | 保留 | 需「所有文件访问权限」，仍是零拷贝 |
+| 应用内部（默认） | `files/ModelLibrary/packages/<contentId>/payload/` | 一起删掉 | 无 |
+| 共享目录 · 默认位置 | `/storage/emulated/0/Documents/ModelLibrary/` | 保留 | 「所有文件访问权限」 |
+| 共享目录 · 自选文件夹 | 用户挑的任意 SAF 目录 | 保留 | 「所有文件访问权限」+ 目录授权 |
 
-「共享目录」这个状态只在真的拿到授权之后才出现：点它当场弹目录选择器（默认停在
-「文档」），选完才生效；取消则退回应用内部。授权失效（卸载重装、系统里撤销、从备份
-恢复）时会自动退回应用内部并重新提示，不会假装还在用共享目录。
+共享目录的意义是**重装不用重下 440MB**：把权重放进公共目录，重装后依然能读到。
 
-共享目录的意义是**重装不用重下 440MB**。它能不能零拷贝，取决于一个系统权限：
+「默认位置」不需要用户挑目录 —— 授权之后点一下就生效，目录不存在时 App 自己
+`mkdirs()`（ModelShelf 的 `openSharedAtDefaultPath()` 只认已存在的目录，被改名或
+删掉会报 `DIRECTORY_UNAVAILABLE`，不会替你建）。路径本身来自 ModelShelf 0.1.2 的
+`DefaultLocation`：`/storage/emulated/0/Documents/ModelLibrary`。
+
+「自选文件夹」下再点「选择文件夹/更换文件夹」才弹 SAF 选择器，起点优先落在上次选过
+的目录，没有上次记录就停在默认位置。取消则退回应用内部，不留"标签说共享、实际存私有"。
+
+共享目录能不能零拷贝，取决于一个系统权限：
 
 ModelShelf 的 `SafPathStore.realPath()` 在 API 30+ 会先查
 `Environment.isExternalStorageManager()`。拿到「所有文件访问权限」时它能把
 `treeUri` 还原成真实路径，`openModel().nativePath()` 就直接是可用路径；拿不到时
 只能给 `/proc/self/fd/N`，而 FUSE 下按路径重开 fd 会被拒，llama.kt 的 mmap 就失败。
 
-所以设置页在共享模式下会显示「去授权」按钮，跳
+所以设置页在两种共享模式下都会显示「去授权」按钮，跳
 `Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`（少数 ROM 没有按包名的
 入口时退回总列表）。授权状态在每次回到前台时重查一次。
 
-无论是哪种位置，真机上实测同一句译文两个位置都是 2–4 tok/s，零拷贝没有带来速度损失。
+真机实测同一句译文在三个位置都是 1–4 tok/s（受机身温度和后台占用影响波动较大），
+零拷贝没有带来速度损失。
 
-四个实现细节，都是踩过才发现的：
+五个实现细节，都是踩过才发现的：
 
 - **必须走五参数 `ModelLibrarySdk.open()`**。`open(ctx, selection)` 这个便捷重载把
   `allowAllFilesPath` 固定成 `false`，于是 `realPath()` 永远返回 null，即使已经拿到
   「所有文件访问权限」也只能拿到 `/proc/self/fd/N`，加载直接失败。零拷贝要显式传
   `open(ctx, selection, acceptForeign, acceptIdentityChanged, allowAllFilesPath)`。
+- **默认位置走另一条入口**。`openSharedAtDefaultPath(ctx, volume, confirmForeign)`
+  不接受 `allowAllFilesPath` 也不接受持久授权 —— 它直接按全盘权限还原绝对路径；
+  没权限时返回 `UNSUPPORTED_STORAGE` 而不是静默退回私有目录。
 - **持久化授权要连写一起拿**。`LibraryOpener` 筛已持久化的授权时会检查
   `UriPermission.isWritePermission()`，只请求读权限会被判成「持久授权已失效」。
   代码里先请求读写，抛异常再退回只读。
 - **持久化授权由我们自己做**。SAF 的临时授权只活到进程结束，如果等下次启动再让
   ModelShelf 去 `takePersistableUriPermission`，那时已经没有权限可拿了。因此在
   选择目录的回调里立刻持久化，ModelShelf 打开时再 take 一次是幂等的。
-- **没有授权不允许切到共享目录**。ModelShelf 没有"默认共享目录"（`Auto` 是无状态
-  单例，打开时只找已有持久授权），所以默认位置由 App 给：点「共享目录」立刻弹选择器，
-  默认停在公共「文档」目录（`primary:Documents`）。取消就退回应用内部，不留"标签说
-  共享、实际存私有"的中间态。已经有可用目录时再点「更换文件夹」后取消，则保持原选择。
-
-重选同一个目录时会强制重建库实例：授权位可能刚从只读升成读写，而
-`StorageSelection` 相等，不强制就会一直沿用旧授权。
-
-换位置不会自动搬迁已装的模型，需要在新位置重新下载——设置里也写了这句。
-
+- **ModelShelf 不提供"默认共享目录"**。`StorageSelection.Auto` 是无状态单例，打开
+  时只找已有的持久授权；默认落点得 App 自己给，就是上面 `DefaultLocation` 那个路径。
 ## 构建与运行
 
 ```bash

@@ -3,38 +3,70 @@ package com.yi.app.download
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
-import com.modelshelf.core.StorageSelection
+import com.modelshelf.core.DefaultLocation
 import com.yi.app.settings.AppSettings
 
 /**
- * 设置 → ModelShelf 存储选择。纯函数，不碰 Context，方便单测。
+ * 模型存到哪。比 [com.modelshelf.core.StorageSelection] 多一个「默认共享路径」，
+ * 因为那条路走的是 [com.modelshelf.sdk.ModelLibrarySdk.openSharedAtDefaultPath]，
+ * 不需要用户选目录，自然也没有 treeUri。
  *
- * 只有「选了共享目录 **并且** 已经有 treeUri」才真的用 SharedTree；只把开关拨到
- * shared 还没选目录时，仍按私有目录处理 —— 否则 ModelShelf 会因为没有授权报
- * `DIRECTORY_AUTH_REQUIRED`，用户看到的是"模型库打不开"而不是"请先选目录"。
- *
- * UI 层保证「共享目录」这个状态只在真的拿到授权之后才出现（选了就弹选择器，
- * 取消则退回应用内部），所以这里的兜底正常情况下不会被看到。
+ * 纯数据，不碰 Context，方便单测。
  */
-internal fun storageSelectionOf(storageMode: String, treeUri: String): StorageSelection =
-    if (AppSettings.isSharedReady(storageMode, treeUri)) {
-        StorageSelection.SharedTree(treeUri)
-    } else {
-        StorageSelection.AppPrivate
+sealed interface StoreTarget {
+    /** 应用内部私有目录，卸载即清理。 */
+    data object Private : StoreTarget
+
+    /** 用户自己选过的 SAF 目录。 */
+    data class SharedTree(val treeUri: String) : StoreTarget
+
+    /** ModelShelf 的默认共享位置 `Documents/ModelLibrary`，靠全盘权限直接给绝对路径。 */
+    data object SharedDefault : StoreTarget
+}
+
+/**
+ * 设置 → 存储目标。
+ *
+ * 共享目录下「有没有 treeUri」决定走哪条：选过目录就用 SharedTree，没选过就用
+ * ModelShelf 的默认位置。后者需要「所有文件访问权限」，权限没给时由 UI 拦在
+ * 切换之前，不会走到这里。
+ */
+internal fun storeTargetOf(storageMode: String, treeUri: String): StoreTarget =
+    when (storageMode) {
+        AppSettings.STORAGE_SHARED ->
+            if (treeUri.isNotBlank()) StoreTarget.SharedTree(treeUri) else StoreTarget.SharedDefault
+        AppSettings.STORAGE_SHARED_DEFAULT -> StoreTarget.SharedDefault
+        else -> StoreTarget.Private
     }
 
 /**
- * 目录选择器默认停在哪。
+ * 目录选择器默认停在哪：上次选过的目录，没有就落到默认共享位置
+ * `Documents/ModelLibrary`。
  *
- * ModelShelf 没有"默认共享目录"的概念（`StorageSelection.Auto` 是个无状态单例，
- * 打开时只找已有的持久授权），所以默认位置由 App 自己给：直接落到公共
- * 「文档」目录，用户在那里新建或选中一个文件夹就行，不必从根目录开始翻。
- * 少数 ROM 的 ExternalStorageProvider 不认这个 docId 时会自动退回默认位置。
+ * [DocumentsContract.buildDocumentUriUsingTree] 把 treeUri 的根文档还原成 documentUri，
+ * DocumentsUI 认这个；直接用 treeUri 有些 ROM 会退回默认位置。
  */
-internal fun suggestedPickerStartUri(): Uri =
-    DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:Documents")
+internal fun suggestedPickerStartUri(lastTreeUri: String): Uri =
+    if (lastTreeUri.isNotBlank()) {
+        runCatching {
+            val tree = Uri.parse(lastTreeUri)
+            DocumentsContract.buildDocumentUriUsingTree(
+                tree,
+                DocumentsContract.getTreeDocumentId(tree),
+            )
+        }.getOrElse { Uri.parse(lastTreeUri) }
+    } else {
+        DocumentsContract.buildDocumentUri(
+            EXTERNAL_STORAGE_AUTHORITY,
+            DEFAULT_VOLUME_PREFIX + DefaultLocation.RELATIVE_DIR,
+        )
+    }
 
-private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+/** 默认共享位置的绝对路径，全盘权限下可直接用（`openSharedAtDefaultPath` 的结果）。 */
+internal fun defaultSharedPath(): String = DefaultLocation.filePath(DEFAULT_VOLUME)
+
+/** 默认共享位置的 treeUri，给「用默认位置」这类文案与校验使用。 */
+internal fun defaultSharedTreeUri(): String = DefaultLocation.treeUri(DEFAULT_VOLUME)
 
 /**
  * 这个 treeUri 的持久授权还在吗。
@@ -49,3 +81,7 @@ internal fun hasPersistedGrant(resolver: ContentResolver, treeUri: String): Bool
             it.uri.toString() == treeUri && it.isReadPermission
         }
     }.getOrDefault(false)
+
+private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+private const val DEFAULT_VOLUME = "primary"
+private const val DEFAULT_VOLUME_PREFIX = "$DEFAULT_VOLUME:"

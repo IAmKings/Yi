@@ -44,18 +44,22 @@ object YiModel {
 /**
  * 模型下载 / 校验 / 存放全部交给 ModelShelf。
  *
- * 支持两种存储位置，由 [applySelection] 切换：
- * - [StorageSelection.AppPrivate]：私有目录，`realPath()` 恒有值，零拷贝。
- * - [StorageSelection.SharedTree]：用户选的共享目录。零拷贝的**前提**是拿到
+ * 支持三种存储目标，由 [applySelection] 切换：
+ * - [StoreTarget.Private]：私有目录，`realPath()` 恒有值，零拷贝。
+ * - [StoreTarget.SharedTree]：用户选的共享目录。零拷贝的**前提**是拿到
  *   「所有文件访问权限」——ModelShelf 的 `SafPathStore.realPath()` 在 API 30+
  *   会先查 `Environment.isExternalStorageManager()`，没有权限直接返回 null，
  *   此时 `nativePath()` 退化成 `/proc/self/fd/N`，而 FUSE 下按路径重开 fd 会被拒，
- *   llama.kt 的 mmap 大概率失败。所以共享模式下必须引导用户去授权。
+ *   llama.kt 的 mmap 大概率失败。所以这条路径要引导用户去授权。
+ * - [StoreTarget.SharedDefault]：ModelShelf 的默认共享位置 `Documents/ModelLibrary`。
+ *   走 `openSharedAtDefaultPath`，全盘权限下直接拿到绝对路径，用户不用选目录。
+ *   它同样要求全盘权限，没有时库返回 `Rejected(UNSUPPORTED, UNSUPPORTED_STORAGE)`。
  */
 class ModelShelfInstaller(private val context: Context) {
 
     private companion object {
         const val TAG = "YiModel"
+        const val DEFAULT_VOLUME = "primary"
     }
 
     private val ref = ModelRef(YiModel.ID, YiModel.COMPAT_VERSION, YiModel.PACKAGE_DIGEST)
@@ -63,19 +67,19 @@ class ModelShelfInstaller(private val context: Context) {
 
     private var library: ModelLibrary? = null
 
-    /** 当前打开模型库用的选择；切换位置时会整体重置库实例。 */
-    private var selection: StorageSelection = StorageSelection.AppPrivate
+    /** 当前打开模型库用的目标；切换位置时会整体重置库实例。 */
+    private var target: StoreTarget = StoreTarget.Private
 
     /** 换存储位置：库实例绑在旧位置的文件上，必须丢弃重建。 */
     /**
      * [force] 用于「重选同一个目录」：授权位可能刚从只读升成读写，StorageSelection 没变，
      * 但旧的库实例绑的还是旧授权，必须丢掉重建，否则会一直报「持久授权已失效」。
      */
-    fun applySelection(next: StorageSelection, force: Boolean = false) {
-        if (!force && next == selection) return
+    fun applySelection(next: StoreTarget, force: Boolean = false) {
+        if (!force && next == target) return
         close()
-        selection = next
-        Log.i(TAG, "storage selection -> $next (force=$force)")
+        target = next
+        Log.i(TAG, "storage target -> $next (force=$force)")
     }
 
     /** 供界面判断「共享目录是否真的零拷贝」；仅 API 30+ 有意义。 */
@@ -90,21 +94,56 @@ class ModelShelfInstaller(private val context: Context) {
      * mmap 直接失败。零拷贝必须显式走五参数重载，第三位单独打开。
      */
     private fun allowAllFilesPath(): Boolean =
-        selection is StorageSelection.SharedTree && sharedZeroCopyReady()
+        target is StoreTarget.SharedTree && sharedZeroCopyReady()
+
+    /** [StoreTarget] → 库的 [StorageSelection]；默认共享位置走另一条入口，不会用到这里。 */
+    private fun selectionForOpen(): StorageSelection = when (val t = target) {
+        StoreTarget.Private -> StorageSelection.AppPrivate
+        is StoreTarget.SharedTree -> StorageSelection.SharedTree(t.treeUri)
+        StoreTarget.SharedDefault -> StorageSelection.AppPrivate
+    }
+
+    /**
+     * 默认共享位置要求目录已存在：库按路径打开时不会替你建目录，缺了直接
+     * `Rejected(DIRECTORY_UNAVAILABLE)`。全盘权限下这里顺手补上。
+     */
+    private fun ensureDefaultLocationExists() {
+        if (!sharedZeroCopyReady()) return
+        runCatching {
+            val dir = java.io.File(defaultSharedPath())
+            if (dir.isDirectory) return@runCatching
+            if (dir.mkdirs()) Log.i(TAG, "已创建默认共享目录 $dir")
+            else Log.w(TAG, "无法创建默认共享目录 $dir")
+        }.onFailure { Log.w(TAG, "检查默认共享目录失败", it) }
+    }
 
     /** 第一次打开：什么都不预先接受，交给库判定需不需要用户点头。 */
-    private fun openOnce(): LibraryOpen =
-        ModelLibrarySdk.open(context, selection, false, false, allowAllFilesPath())
+    private fun openOnce(): LibraryOpen = when (target) {
+        StoreTarget.SharedDefault -> {
+            ensureDefaultLocationExists()
+            ModelLibrarySdk.openSharedAtDefaultPath(context, DEFAULT_VOLUME, false)
+        }
+        else -> ModelLibrarySdk.open(context, selectionForOpen(), false, false, allowAllFilesPath())
+    }
 
     /** 用户点头之后带标志重开：只接受他刚确认的那一类。 */
     private fun reopenAccepted(confirmation: LibraryConfirmation): LibraryOpen =
-        ModelLibrarySdk.open(
-            context,
-            selection,
-            confirmation is LibraryConfirmation.ForeignEntries,
-            confirmation is LibraryConfirmation.IdentityChanged,
-            allowAllFilesPath(),
-        )
+        if (target == StoreTarget.SharedDefault) {
+            ensureDefaultLocationExists()
+            ModelLibrarySdk.openSharedAtDefaultPath(
+                context,
+                DEFAULT_VOLUME,
+                confirmation is LibraryConfirmation.ForeignEntries,
+            )
+        } else {
+            ModelLibrarySdk.open(
+                context,
+                selectionForOpen(),
+                confirmation is LibraryConfirmation.ForeignEntries,
+                confirmation is LibraryConfirmation.IdentityChanged,
+                allowAllFilesPath(),
+            )
+        }
     /**
      * 直接打开，不做任何确认。目录里有陌生内容或库身份变了时返回 null——
      * 这两种情况需要用户点头，走 [open]。

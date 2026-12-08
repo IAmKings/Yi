@@ -1,6 +1,7 @@
 package com.yi.app.ui
 
 import com.yi.app.download.YiModel
+import com.yi.app.download.defaultSharedPath
 import com.yi.app.download.suggestedPickerStartUri
 import io.github.releasekite.ReleaseKite
 import io.github.releasekite.compose.ReleaseKiteUpdateRow
@@ -83,7 +84,8 @@ fun MainScreen(vm: TranslationViewModel, initialSource: String? = null) {
     // 选共享目录：已有可用授权就直接切；没有就先弹选择器，默认停在「文档」。
     val onPickStorageDirectory = {
         pickerTarget = "storage"
-        dirPicker.launch(suggestedPickerStartUri())
+        // 起点优先用上次选过的目录，没有才落到默认位置 Documents/ModelLibrary。
+        dirPicker.launch(suggestedPickerStartUri(vm.settingsFlow.value.sharedTreeUri))
     }
 
     val engineState by vm.engineState.collectAsState()
@@ -474,73 +476,80 @@ fun MainScreen(vm: TranslationViewModel, initialSource: String? = null) {
 
                     HorizontalDivider()
                     Text("模型存放位置", style = MaterialTheme.typography.labelMedium)
-                    val sharedMode = settings.storageMode == AppSettings.STORAGE_SHARED
+                    val mode = settings.storageMode
+                    val pickedMode = mode == AppSettings.STORAGE_SHARED
+                    val defaultMode = mode == AppSettings.STORAGE_SHARED_DEFAULT
                     // 上次选的目录还在、授权也还活着才能直接复用，否则重新弹选择器。
-                    val canReuseShared = settings.sharedTreeUri.isNotBlank() &&
+                    val canReusePicked = settings.sharedTreeUri.isNotBlank() &&
                         vm.hasSharedGrant(settings.sharedTreeUri)
-                    val onSelectShared = {
-                        if (canReuseShared) vm.setStorageMode(AppSettings.STORAGE_SHARED)
+                    val onSelectPicked = {
+                        if (canReusePicked) vm.setStorageMode(AppSettings.STORAGE_SHARED)
                         else onPickStorageDirectory()
                     }
-                    Row(
-                        Modifier.fillMaxWidth().clickable { vm.setStorageMode(AppSettings.STORAGE_PRIVATE) },
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        androidx.compose.material3.RadioButton(
-                            selected = !sharedMode,
-                            onClick = { vm.setStorageMode(AppSettings.STORAGE_PRIVATE) },
+                    val onGrant: () -> Unit = {
+                        val pkg = android.net.Uri.parse("package:" + appCtx.packageName)
+                        val jump = android.content.Intent(
+                            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            pkg,
                         )
-                        Text("应用内部（默认，卸载即清理）", style = MaterialTheme.typography.bodySmall)
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onSelectShared() },
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        androidx.compose.material3.RadioButton(
-                            selected = sharedMode,
-                            onClick = { onSelectShared() },
-                        )
-                        Text("共享目录（重装不用重下）", style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (sharedMode) {
-                        Text(
-                            if (settings.sharedTreeLabel.isNotBlank()) "目录：${settings.sharedTreeLabel}"
-                            else "目录：已选择",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { onPickStorageDirectory() },
-                            ) { Text(if (settings.sharedTreeUri.isBlank()) "选择文件夹" else "更换文件夹") }
-                            if (!allFilesGranted) {
-                                Button(onClick = {
-                                    val pkg = android.net.Uri.parse("package:" + appCtx.packageName)
-                                    val jump = android.content.Intent(
-                                        android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                        pkg,
-                                    )
-                                    runCatching { appCtx.startActivity(jump) }.onFailure {
-                                        // 少数 ROM 没有按包名的入口，退回总列表。
-                                        runCatching {
-                                            appCtx.startActivity(
-                                                android.content.Intent(
-                                                    android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION,
-                                                ),
-                                            )
-                                        }
-                                    }
-                                }) { Text("去授权") }
+                        runCatching { appCtx.startActivity(jump) }.onFailure {
+                            // 少数 ROM 没有按包名的入口，退回总列表。
+                            runCatching {
+                                appCtx.startActivity(
+                                    android.content.Intent(
+                                        android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION,
+                                    ),
+                                )
                             }
                         }
-                        Text(
-                            if (allFilesGranted) {
-                                "已授权：模型直接从共享目录读取，不额外占用应用空间。"
-                            } else {
-                                "需要「所有文件访问权限」才能直接读共享目录里的权重；" +
-                                    "未授权时模型无法直接从该目录加载。"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                    }
+
+                    StorageOptionRow(
+                        selected = mode == AppSettings.STORAGE_PRIVATE,
+                        title = "应用内部",
+                        subtitle = "默认位置，卸载即清理",
+                        onSelect = { vm.setStorageMode(AppSettings.STORAGE_PRIVATE) },
+                    )
+                    StorageOptionRow(
+                        selected = defaultMode,
+                        title = "共享目录 · 默认位置",
+                        subtitle = if (allFilesGranted) {
+                            defaultSharedPath()
+                        } else {
+                            "Documents/ModelLibrary · 需要「所有文件访问权限」"
+                        },
+                        onSelect = { vm.setStorageMode(AppSettings.STORAGE_SHARED_DEFAULT) },
+                    )
+                    StorageOptionRow(
+                        selected = pickedMode,
+                        title = "共享目录 · 自选文件夹",
+                        subtitle = when {
+                            settings.sharedTreeUri.isBlank() -> "还没有选择文件夹"
+                            settings.sharedTreeLabel.isNotBlank() -> "目录：${settings.sharedTreeLabel}"
+                            else -> "目录：已选择"
+                        },
+                        onSelect = onSelectPicked,
+                    )
+
+                    if (pickedMode) {
+                        OutlinedButton(onClick = { onPickStorageDirectory() }) {
+                            Text(if (settings.sharedTreeUri.isBlank()) "选择文件夹" else "更换文件夹")
+                        }
+                    }
+                    if (AppSettings.isSharedMode(mode)) {
+                        if (!allFilesGranted) {
+                            Button(onClick = onGrant) { Text("去授权") }
+                            Text(
+                                "两种共享位置都需要「所有文件访问权限」：ModelShelf 要靠它把目录还原成" +
+                                    "真实路径，否则只能拿到 /proc/self/fd/N，权重读不出来。",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else {
+                            Text(
+                                "已授权：模型直接从共享目录读取，不额外占用应用空间。",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                         Text(
                             "换位置后已装的模型不会自动搬过去，需要在新位置重新下载。",
                             style = MaterialTheme.typography.bodySmall,
@@ -609,3 +618,28 @@ fun MainScreen(vm: TranslationViewModel, initialSource: String? = null) {
     }
 }
 
+/** 存储位置的一行：单选点 + 标题 + 副标题（副标题可省）。 */
+@Composable
+private fun StorageOptionRow(
+    selected: Boolean,
+    title: String,
+    subtitle: String? = null,
+    onSelect: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onSelect() },
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.RadioButton(selected = selected, onClick = onSelect)
+        Column(Modifier.padding(start = 2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodySmall)
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

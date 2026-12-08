@@ -29,7 +29,16 @@ data class AppSettings(
 ) {
     companion object {
         const val STORAGE_PRIVATE = "private"
+
+        /** 用户自选的共享目录，配 [sharedTreeUri] 使用。 */
         const val STORAGE_SHARED = "shared"
+
+        /** ModelShelf 的默认共享位置 `Documents/ModelLibrary`，靠全盘权限给绝对路径，不需要选目录。 */
+        const val STORAGE_SHARED_DEFAULT = "shared_default"
+
+        /** 两种共享模式（默认位置 / 自选目录）。 */
+        fun isSharedMode(storageMode: String): Boolean =
+            storageMode == STORAGE_SHARED || storageMode == STORAGE_SHARED_DEFAULT
 
         /** 共享目录「真的能用」需要同时有条目和 URI。 */
         fun isSharedReady(storageMode: String, sharedTreeUri: String): Boolean =
