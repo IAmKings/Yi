@@ -6,6 +6,14 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- README 重写为面向使用者的短文（373 行 / 13,979 字 → 155 行 / 3,774 字）：
+  先说清楚「这是什么、为什么值得装、怎么用、跑多快、有什么限制」，把补丁细节、
+  bootstrap 断点、V8 内存做法、v2 取证过程拆到 `docs/` 四个专题文档
+  （`model-storage.md` / `llama-kt.md` / `tuning-and-debug.md` / `v2-weight.md`）。
+  顺带删掉已失效的引用（`spec/llm-inference-contract.md`、`.trellis/spec/` 等）。
+
 ## [0.3.3] - 2026-12-08
 
 ### Fixed
