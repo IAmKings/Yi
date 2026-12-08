@@ -102,7 +102,8 @@ jobs:
           - `manifest-hf-first.json`：同一份内容的派生版本，`huggingface.co` 提到最前（国外优先）
 
 
-          当前模型：Hy-MT2-1.8B-1.25bit-v2（461,860,800 字节，id `hy-mt2-1.8b-1.25bit`，contentId `d138cfce…1784`）。
+          当前模型：Hy-MT2-1.8B-1.25Bit.gguf（461,860,800 字节，id `hy-mt2-1.8b-1.25bit`，
+          contentId `a53bbbef…298f`）。v2 权重（`1.25bit-v2`）能加载但反量化结果退化，暂不启用。
           EOF
           gh release create models-v1 --title "模型清单" --notes-file /tmp/notes.md
 
@@ -137,6 +138,53 @@ jobs:
         run: |
           gh release upload models-v1 "${{ steps.find.outputs.src }}#manifest.json" --clobber
           gh release upload models-v1 "manifest-hf-first.json#manifest-hf-first.json" --clobber
+
+      # 护栏：上传后回读两个资产，各自算 contentId，要求与客户端常量三者一致。
+      # 派生清单只在主清单变更时由上面的步骤重算，一旦漏跑或被人手工改过，这里直接失败。
+      - name: Verify hosted manifests agree
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/verify && mkdir -p /tmp/verify && cd /tmp/verify
+          gh release download models-v1 --pattern 'manifest*.json' --dir .
+          python3 - "$GITHUB_WORKSPACE/app/src/main/java/com/yi/app/download/ModelShelfInstaller.kt" <<'PY'
+          import json, sys, hashlib, re
+
+          def content_id(path):
+              d = json.load(open(path, encoding="utf-8"))
+              ordered = sorted(d["files"], key=lambda f: f["path"])
+              payload = [{"path": f["path"], "sha256": f["sha256"], "size": f["size"]} for f in ordered]
+              canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+              return hashlib.sha256(canonical.encode("utf-8")).hexdigest(), d
+
+          base_id, base = content_id("manifest.json")
+          hf_id, hf = content_id("manifest-hf-first.json")
+
+          src = open(sys.argv[1], encoding="utf-8").read()
+          m = re.search(r'PACKAGE_DIGEST\s*=\s*"([0-9a-f]{64})"', src)
+          assert m, "ModelShelfInstaller.kt 里找不到 PACKAGE_DIGEST"
+          declared = m.group(1)
+
+          print(f"manifest.json      contentId = {base_id}")
+          print(f"manifest-hf-first  contentId = {hf_id}")
+          print(f"app PACKAGE_DIGEST           = {declared}")
+
+          for name, got in (("manifest.json", base_id), ("manifest-hf-first.json", hf_id)):
+              if got != declared:
+                  print(f"::error::{name} 的 contentId 与客户端 PACKAGE_DIGEST 不一致，客户端会拒绝该模型")
+                  sys.exit(1)
+
+          # 派生清单必须真的把 huggingface.co 提到最前，否则「国外优先」开关是假的
+          for f in hf.get("files", []):
+              urls = list(f.get("urls") or ([f["url"]] if f.get("url") else []))
+              first_hf = next((u for u in urls if "huggingface.co" in u), None)
+              if first_hf is not None and urls[0] != first_hf:
+                  print(f"::error::manifest-hf-first.json 的 {f['path']} 首选项不是 huggingface.co：{urls[0]}")
+                  sys.exit(1)
+
+          print("OK 两份清单 contentId 一致，且国外优先顺序正确")
+          PY
 
       - name: Show resulting asset URL
         env:
