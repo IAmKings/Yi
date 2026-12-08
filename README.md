@@ -204,8 +204,46 @@ token 数，超限直接返回"输入过长"提示（不静默截断源文，避
 - `am start -n com.yi.translator/com.yi.app.MainActivity --es source "<text>"`
   直接预填输入框（绕过 IME）。手动输入时（`adb shell input text`）中文 IME 会
   把 `%` / `.` 重构成全角（`％` / `。`）——不要用这个通道做自动化测试入口。
+- **`--es source` 只对"不在后台进程里"的 Activity 生效。** 应用还挂在后台时
+  `am start` 不会走 `onNewIntent`（启动 Intent 没带 `SINGLE_TOP`），输入框保持原样，
+  看起来像"注入失败"。自动化脚本要先 force-stop 再启动：
+
+  ```bash
+  adb shell am force-stop com.yi.translator
+  adb shell "am start -n com.yi.translator/com.yi.app.MainActivity \
+      --es source 'The weather is really nice today.'"
+  ```
+
+  整条 `am start` 要用引号交给设备 shell，否则空格会把参数切碎、只注入第一个单词。
 - `am start ... --es source` + `adb logcat -s YiEngine` 可直接看到
   formatChat 渲染后的 prompt 与完成状态（`done`、`truncated`、`tokensPerSec`）。
+- **下载过程中文件在 `staging/`，不在 `packages/`。** 库先把权重写到
+  `staging/<contentId>/payload/`，校验通过后才提升到 `packages/<contentId>/payload/`
+  （`LibraryLayout.STAGING_DIR` / `PACKAGES_DIR` / `PAYLOAD_DIR`）。下载期间盯
+  `packages/` 只会看到很小的目录，很容易误判成"根本没开始下"。要看进度就盯 staging：
+
+  ```bash
+  adb shell 'ls -l /sdcard/Documents/ModelLibrary/staging/*/payload/ 2>/dev/null'
+  # 应用内部模式：
+  adb shell 'run-as com.yi.translator sh -c "ls -l files/ModelLibrary/staging/*/payload/"'
+  ```
+
+  应用内部模式那条必须写成 `run-as ... sh -c "..."`：`adb shell` 是 `shell` 用户在跑，
+  它读不到 `/data/data/com.yi.translator`，`*` 不会被展开，直接写
+  `run-as com.yi.translator ls -l .../*/payload/` 会报 `No such file or directory`。
+
+  日志 `query=Missing` → `ensure ready, bytes=461860800 network=461860800` 是
+  「下载 → 校验 → 提升」的全过程，两端字节数相等即提升成功；此后 staging 会被清空。
+
+- 测共享目录前先给全盘权限，否则 ModelShelf 只能拿到 `/proc/self/fd/N`，
+  加载报 `failed to open GGUF file`：
+
+  ```bash
+  adb shell appops set com.yi.translator MANAGE_EXTERNAL_STORAGE allow
+  ```
+
+  等价于在设置页点「去授权」。`dumpsys package` 里该权限仍显示 `granted=false`，
+  属正常——特殊权限走 appops，`Environment.isExternalStorageManager()` 读的也是 appops。
 
 ---
 
