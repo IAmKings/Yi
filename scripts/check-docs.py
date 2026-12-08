@@ -37,6 +37,13 @@ HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 LINK = re.compile(r"(?<!!)\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+\"[^\"]*\")?\s*\)")
 IMAGE = re.compile(r"!\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+\"[^\"]*\")?\s*\)")
+# 引用式链接：正文里 [文字][ref] / [ref][] / [ref]，url 在文件末尾的 [ref]: url 里定义
+REF_USE = re.compile(r"(?<!!)\[([^\]]+)\]\[([^\]]*)\]")
+REF_USE_SHORT = re.compile(r"(?<!!)\[([^\]]+)\](?![\[(])")
+REF_DEF = re.compile(r"^\s{0,3}\[([^\]]+)\]:\s*(<[^>]*>|\S+)", re.M)
+# HTML 里的图片与链接（docs 目前没用，但别人加了不该静默放过）
+HTML_SRC = re.compile(r"<(?:img|source)[^>]*\bsrc\s*=\s*[\"']([^\"']+)[\"']", re.I)
+HTML_HREF = re.compile(r"<a[^>]*\bhref\s*=\s*[\"']([^\"']+)[\"']", re.I)
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$", re.M)
 
 
@@ -155,9 +162,34 @@ def main() -> int:
     checked_local = 0
 
     for md in md_files():
-        text = strip_noise(md.read_text(encoding="utf-8"))
+        raw = md.read_text(encoding="utf-8")
+        text = strip_noise(raw)
         items = [(m.group(2), "图片", m.group(1)) for m in IMAGE.finditer(text)]
         items += [(m.group(2), "链接", m.group(1)) for m in LINK.finditer(text)]
+
+        # 引用式链接：先建 ref -> url 表，再把用法接上
+        defs = {m.group(1).lower(): m.group(2) for m in REF_DEF.finditer(text)}
+        used_short: set[str] = set()
+        for m in REF_USE.finditer(text):
+            text_, ref = m.group(1), (m.group(2) or m.group(1)).lower()
+            if ref in defs:
+                items.append((defs[ref], "链接", text_))
+                used_short.add(text_.lower())
+            else:
+                failures.append(f"{md.relative_to(ROOT)}: 引用式链接「{text_}」找不到定义 [{ref}]")
+        for m in REF_USE_SHORT.finditer(text):
+            ref = m.group(1).lower()
+            if ref in defs and ref not in used_short:
+                items.append((defs[ref], "链接", m.group(1)))
+        # 没被任何地方引用的定义本身也算坏味道，但不至于让构建失败
+        for ref, url in defs.items():
+            if ref not in used_short and not any(i[0] == url for i in items):
+                warnings.append(f"{md.relative_to(ROOT)}: 链接定义 [{ref}] 未被引用")
+
+        for m in HTML_SRC.finditer(text):
+            items.append((m.group(1), "图片", "<img src>"))
+        for m in HTML_HREF.finditer(text):
+            items.append((m.group(1), "链接", "<a href>"))
 
         for target, kind, label in items:
             target = clean(target)
