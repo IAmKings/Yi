@@ -1,0 +1,48 @@
+name: docs
+
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - '**.md'
+      - 'scripts/check-docs.py'
+      - '.github/workflows/docs.yml'
+  pull_request:
+    paths:
+      - '**.md'
+      - 'scripts/check-docs.py'
+      - '.github/workflows/docs.yml'
+  # 外链会过期（对方改版、仓库改名、PR 被关），但每次 push 都去请求一遍
+  # 只会因为限流和地区封锁变成噪音。所以拆成两个 job：本地链接跟着 push 跑，
+  # 外链只在每周一自动跑一次，失败时是它在提醒你，而不是拦住了你的提交。
+  schedule:
+    - cron: '0 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local-links:
+    name: 本地链接与锚点
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check
+        run: python3 scripts/check-docs.py
+
+  external-links:
+    name: 外链可达性（每周）
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check
+        run: python3 scripts/check-docs.py --external --strict-external --timeout 20

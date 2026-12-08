@@ -101,6 +101,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 debug 包约 96MB，正式包约 64MB（模型不入包）。
 
+改完文档可以本地自查一遍链接和锚点（CI 也会跑）：`python3 scripts/check-docs.py`。
+
 构建链和补丁的细节见 [llama.kt 集成](docs/llama-kt.md)。
 
 ## 项目结构

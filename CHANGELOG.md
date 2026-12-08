@@ -6,6 +6,12 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/check-docs.py` + `.github/workflows/docs.yml`：校验文档里的链接与图片。
+  本地部分（相对路径是否存在、`#锚点` 是否对得上标题、图片是否真的存在）随每次
+  文档改动必过；外链因为限流和地区封锁不适合当必过项，改成每周一单独跑一次并告警。
+
 ### Changed
 
 - README 重写为面向使用者的短文（373 行 / 13,979 字 → 155 行 / 3,774 字）：
