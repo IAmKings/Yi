@@ -34,11 +34,33 @@ object YiModel {
 
     const val SIZE_BYTES = 461_860_800L
 
-    /** 清单随 Release 一起发布，见 .github/workflows/release.yml 的 models 资产。 */
+    /** 默认清单（每一项的 `urls` 里 ModelScope 在最前），随 Release 一起发布。 */
     // 清单必须走可达的地址：github.com 本体能连通，但 release 资产会 302 到
     // objects.githubusercontent.com，那个域在国内被重置，拉 808 字节也会 Connection reset。
     // gh-proxy 只是转发，不做缓存，实测 206 可用。
-    const val MANIFEST_URL = "https://gh-proxy.com/https://github.com/IAmKings/Yi/releases/download/models-v1/manifest.json"
+    const val MANIFEST_URL =
+        "https://gh-proxy.com/https://github.com/IAmKings/Yi/releases/download/models-v1/manifest.json"
+
+    /**
+     * 同一份清单的派生版本：每一项的 `urls` 里 `huggingface.co` 被提到最前。
+     *
+     * 由 `.github/workflows/models.yml` 从 [MANIFEST_URL] 那份清单现算，**不是**手写维护的
+     * 第二份文件 —— 仓库里只有一份清单，改一处两边都更新。contentId 只由
+     * `{path, size, sha256}` 计算、不含 urls，所以 [PACKAGE_DIGEST] 对两份通用。
+     */
+    const val MANIFEST_URL_HF_FIRST =
+        "https://gh-proxy.com/https://github.com/IAmKings/Yi/releases/download/models-v1/manifest-hf-first.json"
+
+    /** 「下载源优先顺序」的两个取值，同时写进 DataStore 的 `download_host`。 */
+    const val HOST_MODELSCOPE = "modelscope.cn"
+    const val HOST_HUGGINGFACE = "huggingface.co"
+
+    /**
+     * 首选源只决定清单里 `urls` 的先后，不裁剪任何候选：首选不可用时 ModelShelf
+     * 会按顺序换下一个。所以这里不需要探测可用性，开关只影响速度、不影响成败。
+     */
+    fun manifestUrlFor(host: String): String =
+        if (host == HOST_HUGGINGFACE) MANIFEST_URL_HF_FIRST else MANIFEST_URL
 }
 
 /**
@@ -63,7 +85,13 @@ class ModelShelfInstaller(private val context: Context) {
     }
 
     private val ref = ModelRef(YiModel.ID, YiModel.COMPAT_VERSION, YiModel.PACKAGE_DIGEST)
-    private val source = ModelSource(YiModel.MANIFEST_URL, YiModel.PACKAGE_DIGEST)
+
+    /** 首选下载源；只影响拉哪份清单，见 [YiModel.manifestUrlFor]。 */
+    @Volatile
+    private var downloadHost: String = YiModel.HOST_MODELSCOPE
+
+    private val source: ModelSource
+        get() = ModelSource(YiModel.manifestUrlFor(downloadHost), YiModel.PACKAGE_DIGEST)
 
     private var library: ModelLibrary? = null
 
@@ -80,6 +108,17 @@ class ModelShelfInstaller(private val context: Context) {
         close()
         target = next
         Log.i(TAG, "storage target -> $next (force=$force)")
+    }
+
+    /**
+     * 换首选下载源。下次 [ensure] 会用对应那份清单；已下的字节还在 ModelShelf 的
+     * staging 里，继续续传不受影响（contentId 与 urls 无关）。
+     */
+    fun setDownloadHost(host: String) {
+        val next = if (host == YiModel.HOST_HUGGINGFACE) YiModel.HOST_HUGGINGFACE else YiModel.HOST_MODELSCOPE
+        if (next == downloadHost) return
+        downloadHost = next
+        Log.i(TAG, "download host -> $next manifest=${YiModel.manifestUrlFor(next)}")
     }
 
     /** 供界面判断「共享目录是否真的零拷贝」；仅 API 30+ 有意义。 */
@@ -264,7 +303,7 @@ class ModelShelfInstaller(private val context: Context) {
     fun logDiagnostics() {
         runCatching {
             val lib = library() ?: return@runCatching Log.w(TAG, "diagnostics skipped: 模型库尚未打开")
-            Log.i(TAG, "manifestUrl=${YiModel.MANIFEST_URL}")
+            Log.i(TAG, "manifestUrl=${YiModel.manifestUrlFor(downloadHost)}")
             Log.i(TAG, "query=${lib.query(ref)}")
             Log.i(TAG, "policy=${lib.policy()}")
             Log.i(TAG, "progresses=${lib.progresses()}")

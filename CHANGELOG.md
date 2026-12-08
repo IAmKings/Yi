@@ -6,6 +6,16 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- 设置里的「下载镜像 host」是个**没有任何作用**的开关：`MainViewModel` 只把值写进 DataStore，
+  `download/` 里零引用，下载真实顺序由清单 `urls` 决定。现在它改成「下载源优先顺序」，
+  通过切换清单（`manifest.json` / 派生的 `manifest-hf-first.json`）真正生效：国内优先把
+  ModelScope 排最前，国外优先把 huggingface.co 排最前；首选不可用时仍自动换下一个。
+  contentId 只由 `{path,size,sha256}` 计算、不含 urls，所以两份清单共用同一个 `PACKAGE_DIGEST`。
+- 设置页「模型来自 assets 目录/用户目录」是错的（`app/src/main/assets/` 不存在），
+  改成「按清单下载到所选位置，整包 SHA-256 校验通过后完全离线」。
+
 ## [0.3.2] - 2026-12-08
 
 ### Added

@@ -76,7 +76,11 @@ class TranslationViewModel(
     /** Swap source and target language codes in one atom-like call. */
     fun setTemperature(v: Float) = viewModelScope.launch { settings.setTemperature(v) }
     fun setMaxTokens(v: Int) = viewModelScope.launch { settings.setMaxTokens(v) }
-    fun setDownloadHost(v: String) = viewModelScope.launch { settings.setDownloadHost(v) }
+    /** 换首选下载源：DataStore 存一份，安装器立刻换清单 URL。 */
+    fun setDownloadHost(v: String) = viewModelScope.launch {
+        settings.setDownloadHost(v)
+        installer.setDownloadHost(v)
+    }
 
     /** Reload the loaded model at the new context size when user changes ctx. */
     fun setContextSize(sz: Int) = viewModelScope.launch {
@@ -272,6 +276,7 @@ class TranslationViewModel(
         viewModelScope.launch {
             var firstEmission = true
             settings.settings.collect { s ->
+                installer.setDownloadHost(s.downloadHost)
                 // 卸载重装 / 系统设置里撤销 / 从备份恢复之后，URI 还在但授权没了。
                 // 这种时候必须退回应用内部，否则 UI 说共享、实际存私有。
                 if (s.storageMode == AppSettings.STORAGE_SHARED && !canUseMode(s.storageMode, s)) {

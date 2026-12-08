@@ -19,7 +19,7 @@ data class AppSettings(
     val temperature: Float = 0.7f,
     val maxTokens: Int = 1024,
     val contextSize: Int = 4096,
-    val downloadHost: String = "huggingface.co",
+    val downloadHost: String = HOST_MODELSCOPE,
     /** `private` = 应用私有目录；`shared` = 用户选的共享目录（SAF tree）。 */
     val storageMode: String = STORAGE_PRIVATE,
     /** 共享目录的 SAF tree URI；只在 [storageMode] 为 `shared` 时有意义。 */
@@ -35,6 +35,10 @@ data class AppSettings(
 
         /** ModelShelf 的默认共享位置 `Documents/ModelLibrary`，靠全盘权限给绝对路径，不需要选目录。 */
         const val STORAGE_SHARED_DEFAULT = "shared_default"
+
+        /** 下载源优先顺序；取值必须与 `download/YiModel.HOST_*` 一致。 */
+        const val HOST_MODELSCOPE = "modelscope.cn"
+        const val HOST_HUGGINGFACE = "huggingface.co"
 
         /** 两种共享模式（默认位置 / 自选目录）。 */
         fun isSharedMode(storageMode: String): Boolean =
@@ -69,7 +73,11 @@ class SettingsRepository(private val context: Context) {
             temperature = p[Keys.TEMP] ?: 0.7f,
             maxTokens = p[Keys.MAX_TOKENS] ?: 1024,
             contextSize = p[Keys.CTX] ?: 4096,
-            downloadHost = p[Keys.HOST] ?: "huggingface.co",
+            // 旧版本存的是 huggingface.co / hf-mirror.com 这类「镜像 host」，
+            // 语义已改成「取谁的 url 排在前面」：前者对国外优先，其余一律归国内优先。
+            downloadHost =
+                if (p[Keys.HOST] == AppSettings.HOST_HUGGINGFACE) AppSettings.HOST_HUGGINGFACE
+                else AppSettings.HOST_MODELSCOPE,
             storageMode = p[Keys.STORAGE_MODE] ?: AppSettings.STORAGE_PRIVATE,
             sharedTreeUri = p[Keys.TREE_URI] ?: "",
             sharedTreeLabel = p[Keys.TREE_LABEL] ?: "",

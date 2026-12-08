@@ -122,7 +122,9 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 模型不入 APK：首次按清单下载，权重源按 ModelScope → huggingface.co → hf-mirror
 顺序探测（前者不通自动换下一个），校验 `sha256` 后即可完全离线使用；也可以从
-SAF 目录导入自己的权重。清单本身托管在 GitHub Release，经 `gh-proxy.com` 转发
+SAF 目录导入自己的权重。这个顺序由设置里的「下载源优先顺序」决定（国内优先 =
+ModelScope 排最前，国外优先 = huggingface.co 排最前，见下方「模型清单」）。
+清单本身托管在 GitHub Release，经 `gh-proxy.com` 转发
 （它只转发不缓存，但比被重置的 `objects.githubusercontent.com` 稳定）。
 Release 只发瘦包（约 64MB），debug APK 约 96MB，仅本地构建用。
 
@@ -182,7 +184,7 @@ app/
 │            #   + ModelRepository（DataStore 登记）/ LocalModelSource（SAF 目录源）
 │            #   + StorageSelectionPolicy（三档存储 → StoreTarget，纯函数可测）
 ├─ history/   # HistoryStore（单文件 JSON，原子替换）
-├─ settings/ # SettingsRepository（DataStore：语对/temperature/maxTokens/ctx/镜像）
+├─ settings/ # SettingsRepository（DataStore：语对/temperature/maxTokens/ctx/下载源优先顺序）
 └── ui/      # MainScreen / MainViewModel / interpreter UI（Compose M3）
 libs/llama.kt/  # git submodule；patches/0001-0005 自定义补丁（含 v2 类型号归一）
 scripts/        # render_launcher_glyph.swift / center_glyph.py（icon 工具链）

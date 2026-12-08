@@ -597,11 +597,11 @@ fun MainScreen(vm: TranslationViewModel, initialSource: String? = null) {
                             }
                         }
                     }
-                    Text("下载镜像 host（Wi-Fi 下载时用）", style = MaterialTheme.typography.labelMedium)
+                    Text("下载源优先顺序", style = MaterialTheme.typography.labelMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
-                            "huggingface.co" to "huggingface",
-                            "hf-mirror.com" to "hf-mirror",
+                            AppSettings.HOST_MODELSCOPE to "国内优先",
+                            AppSettings.HOST_HUGGINGFACE to "国外优先",
                         ).forEach { (h, label) ->
                             if (settings.downloadHost == h) {
                                 Button(onClick = {}) { Text(label) }
@@ -610,8 +610,15 @@ fun MainScreen(vm: TranslationViewModel, initialSource: String? = null) {
                             }
                         }
                     }
-                    Text("模型来自 assets 目录/用户目录，SHA-256 校验通过后即可完全离线使用。",
-                         style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "只决定候选地址的先后：首选源不可用时会自动换下一个，" +
+                            "所以它影响速度，不影响能否下载。",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "模型按清单下载到所选位置，整包 SHA-256 校验通过后即可完全离线使用。",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
         }
