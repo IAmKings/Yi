@@ -1,12 +1,13 @@
 # 譯 — Android 纯离线翻译（Compose + llama.kt + Hy-MT2-1.8B @ 1.25-bit）
 
-**譯** 是一台装进口袋的离线翻译机：模型三句不离手，翻译全程不经云端。
+**譯** 是一台装进口袋的离线翻译机：权重就在机身里，翻译全程不经云端。
 底层是 [AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF](https://huggingface.co/AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF)
 ——腾讯 Hunyuan「快思考」翻译模型家族的 1.8B 版本，经 AngelSlim **Sherry 1.25-bit
 （STQ1_0, 1.3125 bpw）极限量化后单文件仅 440MB**。
 同期发布的 `v2` 权重（`Hy-MT2-1.8B-1.25bit-v2.gguf`）容器几何与 v1 完全相同，
-但把张量类型号从 42 改成了 **40**，当前 vendored llama.kt 尚未注册该类型号，
-**0.2.0 仍用 v1**，详见文末「v2 权重为什么还没启用」：
+但把张量类型号从 42 改成了 **40**。patch 0004/0005 已能在读取时归一、让 v2 正常
+加载，但 A/B 实测输出退化（码本并不等价），**0.3.x 仍然发布 v1**，详见文末
+「v2 权重为什么还没启用」。当前发布基线：
 
 | 项目 | 值 |
 | --- | --- |
@@ -17,7 +18,7 @@
 | 推理引擎 | [llama.kt](https://github.com/hokanosekai/llama.kt)（LLM 运行时为 llama.cpp，git submodule 绑定） |
 | 后端 | CPU（arm64-v8a，钉大核），minSdk 29 / targetSdk 36 |
 | UI | Jetpack Compose · Material 3 · 深海靛蓝主题（indigo × sky blue） |
-| 语言 | Hy-MT2 全量支持 33+ 种语言互译（中 / 英 / 繁中 / 粤 / 日 / 韩 …） |
+| 语言 | 38 种语言互译（中 / 英 / 繁中 / 粤 / 日 / 韩 …，清单见文末） |
 
 ---
 
@@ -25,20 +26,21 @@
 
 - **完全离线翻译**：模型与推理全部在本地完成，不联网（仅首次模型下载需要网络）。
 - **模型由 ModelShelf 托管**：清单驱动的内容寻址下载 / 续传 / 校验 / 删除，
-  换模型只改清单不用重发 APK；存储走 AppPrivate，`nativePath()` 给出真实路径，
-  不额外拷贝 440MB。
-- **应用内更新由 ReleaseKite 负责**：检查 / 下载 / 校验 / 拉起安装器，
-  APK 资产名 `yi-<versionName>-<sha7>-release-signed.apk`。
-- **模型目录优先加载**：首启优先让你选一个本地目录（SAF），找到 `.gguf` 即
-  （可选复制）加载；目录里没有才走 Wi-Fi 首启下载，支持断点续传与 SHA-256 校验。
+  换模型只改清单不用重发 APK；权重可放应用内部或用户指定的共享目录，零拷贝时
+  `nativePath()` 直接给出真实路径，不额外复制 440MB。
+- **应用内更新由 ReleaseKite 负责**：检查 / 下载 / 校验 / 拉起安装器。
+  Release 资产固定叫 `app-release.apk`（＋可选的 `app-release.apk.sha256`），
+  不随版本号改名——已装的旧版本才认得新包。
+- **自带权重也能加载**：已装模型直接进翻译；没有模型时主入口是按清单下载
+  （断点续传 + SHA-256 校验），也可以手动选一个 SAF 目录导入自己的 `.gguf`。
 - **流式生成 UI**：源语言/目标语言实时切换 + `⇄` 交换 + 「自动检测」源（含
   `识别为：xx` 的实时提示）；译文边生成边上屏。
 - **历史**：最近 50 条会话持久化到 `filesDir/history.json`（原子替换写入），
   支持回填、单条删除、清空。
 - **会话语义**：原文与译文成对保存（DataStore 快照），跨进程冷启动仍恢复；
   编辑原文即作废旧译文。
-- **设置面板**：temperature / max tokens / 上下文长度（2k/4k/8k/16k，改 ctx
-  自动重载模型）/ 下载镜像（huggingface · hf-mirror）。
+- **设置面板**：模型库信息 / 模型存放位置（三档）/ 应用更新 / 生成参数
+  （temperature、max tokens、上下文长度 2k/4k/8k/16k，改 ctx 自动重载模型）。
 - **上下文预算守卫**: envelope + source + maxTokens > nCtx 时直接排错误
   （不静默截断源文，避免"翻译完成但内容缺失"）。
 - **双语测试通道**：`am start --es source "<text>"` 直接注入输入框（绕过 IME），
@@ -112,15 +114,17 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 | 项 | 值 |
 | --- | --- |
-| JDK | 21+（本项目用 Android Studio JBR 21.0.10；JDK 25 未在 AGP 9 + Gradle 9.9.2 下验证） |
+| JDK | 21+（CI 用 Temurin 21；本地实测 JDK 25.0.1 + AGP 9.5.2 + Gradle 9.9.2 可正常构建） |
 | AGP / Gradle | 9.5.2 / 9.9.2 |
 | Kotlin | 2.4.21（AGP 9 内置；Android 模块**不要**再 apply `org.jetbrains.kotlin.android`） |
 | NDK / SDK | r27.2 / android-37.1（`compileSdk = 37` + `compileSdkMinor = 1`） |
 | ABI | arm64-v8a only |
 
-模型不入 APK：首启由 ModelShelf 按清单下载（HF 直连 + hf-mirror 双源），
-校验 `sha256` 后即可完全离线使用；也可以从 SAF 目录导入自己的权重。
-Release 只发瘦包，debug APK（未 strip，~196MB）仅本地构建用。
+模型不入 APK：首次按清单下载，权重源按 ModelScope → huggingface.co → hf-mirror
+顺序探测（前者不通自动换下一个），校验 `sha256` 后即可完全离线使用；也可以从
+SAF 目录导入自己的权重。清单本身托管在 GitHub Release，经 `gh-proxy.com` 转发
+（它只转发不缓存，但比被重置的 `objects.githubusercontent.com` 稳定）。
+Release 只发瘦包（约 64MB），debug APK 约 96MB，仅本地构建用。
 
 ---
 
@@ -153,8 +157,8 @@ vendored CMakeLists 补 `-DLM_GGML_VERSION / LM_GGML_COMMIT`（patch 0002）—�
 ### 4. Vulkan UMA 补丁重生（patch 0001）
 以 vendored 源码现状重新生成，逻辑与上游 llama.kt 相同（64-bit CEIL_DIV）。
 本 app 固定 CPU 推理，Vulkan 仅用于保持编译完整性。实测（Adreno 830，`ngl=all`）
-tg 仅 ~9 tok/s，比 CPU（23–27 tok/s）慢 1/3 —— UMA 设备上 dense 模型 CPU 优
-于 Vulkan，与上游结论一致。**因此 app 默认 CPU-only**，GPU/NPU 暂不启用。
+tg 仅 ~9 tok/s，比 CPU 慢 2–3 倍 —— UMA 设备上 dense 模型 CPU 优于 Vulkan，
+与上游结论一致。**因此 app 默认 CPU-only**，GPU/NPU 暂不启用。
 
 ### 5. Offline 推理的正确姿势（R2 调试实录）
 最初用「官方翻译指令直连 completion」在真机上产出退化文本（英文闲聊、杂语
@@ -173,13 +177,14 @@ enableThinking=false)`）生成包络 prompt 再 `completion()` 流式输出。�
 app/
 ├─ engine/   # TranslationEngine（load/translate/cancel/unload）
 │            #   + TranslationPrompts（纯函数，host JVM 可测；指令格式见 spec）+
-│            #   Languages（33+ 语种清单 + detectSource 脚本启发式）
-├─ download/  # ModelShelfInstaller（ModelShelf：清单 → 内容寻址 → nativePath）
+│            #   Languages（38 语种清单 + detectSource 脚本启发式）
+├─ download/  # ModelShelfInstaller（ModelShelf：清单 → 内容寻址 → 真实路径）
 │            #   + ModelRepository（DataStore 登记）/ LocalModelSource（SAF 目录源）
+│            #   + StorageSelectionPolicy（三档存储 → StoreTarget，纯函数可测）
 ├─ history/   # HistoryStore（单文件 JSON，原子替换）
 ├─ settings/ # SettingsRepository（DataStore：语对/temperature/maxTokens/ctx/镜像）
 └── ui/      # MainScreen / MainViewModel / interpreter UI（Compose M3）
-libs/llama.kt/  # git submodule；patches/0001-0003 自定义补丁
+libs/llama.kt/  # git submodule；patches/0001-0005 自定义补丁（含 v2 类型号归一）
 scripts/        # render_launcher_glyph.swift / center_glyph.py（icon 工具链）
 .trellis/spec/  # 项目规约（代码层契约）
 .dsh/models/    # 桌面验证用已下载模型（sha256 校验通过）
@@ -191,11 +196,19 @@ scripts/        # render_launcher_glyph.swift / center_glyph.py（icon 工具链
 token 数，超限直接返回"输入过长"提示（不静默截断源文，避免"半翻译"）。
 
 ### 性能（PJZ110 / Snapdragon 8s / Adreno 830 真机）
-| 后端 | 速度 | 说明 |
+下表是**应用内实测**，端到端口径：UI 上那个 `tok/s` 把预填也算进分母，
+短句会被预填和小分母拖到几乎为 0，不代表解码速度。
+
+| 场景 | 实测 | 说明 |
 | --- | --- | --- |
-| **CPU 大核 pin**（本项目实际使用） | **tg ≈ 23–27 tok/s**, pp ≈ 31 | UMA 设备上对外官方最优路线 |
-| Vulkan GPU（Adreno 830, `ngl=all`） | tg ≈ 9, pp ≈ 25 | 实测：STQ 权重类型不被 Vulkan 支持，自动留 CPU，只把 KV/激活上 GPU，反而更慢 |
-| NPU（Hexagon / MTK APU） | — | llama.cpp 无 NPU 后端，需要 QNN/NeuroPilot 完全不同的运行时（Hunyuan 官方有适配但不是这条管线） |
+| 短句（`Hi` 之类） | 4 秒内出结果，速度显示 0–1 tok/s | 输出只有几个 token，数字没有参考意义 |
+| 48 词英文段落（≈330 prompt token） | **17.5 秒，速度显示 3 tok/s** | 典型可用场景 |
+| Vulkan GPU（Adreno 830, `ngl=all`） | 明显更慢 | STQ 权重类型不被 Vulkan kernel 支持，权重仍留 CPU，只把 KV/激活放 GPU |
+| NPU（Hexagon / MTK APU） | — | llama.cpp 无 NPU 后端，需要 QNN/NeuroPilot 另一条运行时 |
+
+早期记录过 `tg ≈ 23–27 tok/s / pp ≈ 31`，那是长输出、机身未发烫时测的**纯解码**
+数字，和应用内端到端不是一回事。机身温度影响极大：同一段文本在发烫时能掉到
+1–2 tok/s（实测大核会被压到 1.2 GHz，只有峰值 3.35 GHz 的三分之一）。
 
 ---
 
@@ -247,12 +260,16 @@ token 数，超限直接返回"输入过长"提示（不静默截断源文，避
 
 ---
 
-## 支持语言（Hy-MT2 全量 33+）
+## 支持语言（38 种）
 
-中 / 英 / 繁中 / 粤 / 法 / 葡 / 西 / 日 / 土 / 俄 / 阿 / 韩 / 泰 / 意 / 德 / 越 /
-马 / 印尼 / 菲 / 印地 / 波 / 捷 / 荷 / 高棉 / 缅 / 波斯 / 古吉拉特 / 乌尔都 /
-泰卢固 / 马拉地 / 希伯来 / 孟加拉 / 泰米尔 / 乌 / 藏 / 哈 / 蒙 / 维 / 乌克兰语
-—— 详见 `app/.../engine/Languages.kt`（与官方 README 语言清单一致）。
+中文 / English / Français / Português / Español / 日本語 / Türkçe / Русский /
+العربية / 한국어 / ไทย / Italiano / Deutsch / Tiếng Việt / Bahasa Melayu /
+Bahasa Indonesia / Filipino / हिन्दी / 繁體中文 / Polski / Čeština / Nederlands /
+ខ្មែរ / မြန်မာ / فارسی / ગુજરાતી / اردو / తెలుగు / मराठी / עברית / বাংলা /
+தமிழ் / Українська / 藏 / 哈 / 蒙 / 维 / 粤
+
+即 `app/src/main/java/com/yi/app/engine/Languages.kt` 里 `Languages.ALL` 的 38 条，
+顺序与之一致；「自动检测源语言」用脚本启发式判别（`detectSource`），不额外跑模型。
 
 ---
 
