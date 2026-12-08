@@ -6,6 +6,8 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-08
+
 ### Fixed
 
 - 设置里的「下载镜像 host」是个**没有任何作用**的开关：`MainViewModel` 只把值写进 DataStore，
