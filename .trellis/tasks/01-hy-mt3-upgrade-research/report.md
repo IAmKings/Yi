@@ -655,3 +655,18 @@ curl -s "https://hf-mirror.com/api/models?author=tencent&limit=100"   | grep -iE
 - §8.4 语言表：`Languages.kt` 仍为 MT2 的 38 种，未扩到 102 种。
 - §8.5 指令措辞：`TranslationPrompts` 仍为 MT2 的 `Translate the following text into …` 句式，未切换 Hy-MT3 模型卡推荐措辞。
 - 版本号 / CHANGELOG 版本小节尚未切到新版本；MT3 与 MT2 的更大规模质量对比、真机速度基准未做。
+
+### 6. 真机下载流程验证（2026-12-26，staging 清单）
+
+> 目的：在不动线上 `models-v1`（仍托管 MT2，避免旧版客户端立即失配）的前提下，把「拉清单 → 选源探测 → 下载 → 校验 → 安装 → 加载 → 翻译」整条链路在真机上跑通。
+
+- 方式：临时创建 GitHub release `models-staging-verify`（上传同一份 MT3 `manifest.json` 与派生 `manifest-hf-first.json`，因 gh-proxy 对旧 404 有缓存，staging URL 带 `?stg=1` 绕过），把 debug APK 的两条清单地址临时指向 staging；验证后立即删除该 release 并恢复 `YiModel.MANIFEST_URL*` 重新构建。
+- 真机结果（23078PND5G / Android 14 / 安装 0.3.3 debug，`MANAGE_EXTERNAL_STORAGE=allow`，共享默认目录）：
+  - 初态：`模型未安装 — Hy-MT3-1.8B (1.25bit, 440MB)`（旧 MT2 包不匹配新 id/digest）；
+  - 探测：ModelScope CDN `206`（可续传，首字节 0x47='G'）；hf-mirror 在手机上 DNS 失败、huggingface.co 与 gh-proxy 探针超时（仅 debug 诊断探针；真正下载走 ModelScope 成功）；
+  - 下载：日志 `YiModel : ensure ready, bytes=461860960 network=461860960`，界面从「下载中 311.0 MB / 440.5 MB」变为「就绪 · 后端：CPU: CPU」；耗时约 30 秒（22:47:56→22:48:27，按设备网络波动）；
+  - 落盘与校验：文件位于 `/sdcard/Documents/ModelLibrary/packages/2577295f493454fa6811abe83e4b71833bb8f453d389488d9c3226a9d490e154/payload/Hy-MT3-1.8B-1.25bit.gguf`，大小 461,860,960；设备端 `sha256sum` 结果 `ee49647762285b7febad4cfa91b00ad0dcce08de7adc4e4645acb2740cf326cf` 与清单一致；`manifest.json` / `ready.json` 已生成；
+  - 自动加载：`type stq1_0: 224 tensors` → `loadModel OK` → `nativeActiveBackend: CPU: CPU`；界面文案 `Hy-MT3-1.8B · CPU · 4096 ctx`；
+  - 翻译：在 App 输入框输入 `The weather is really nice today.` → 输出 `今天天气真好。`；未手动重载模型。
+- 恢复与复验：staging release 已删除，代码已还原为正式 `models-v1` 地址并重新构建；重装正式 debug APK 后，App 直接复用已下载的 MT3 包（路径同上）加载成功，输入 `I love Reading books.` 输出 `我喜欢读书。`。`:app:testDebugUnitTest` 通过。设备上旧 MT2 包仍在共享库中（rollback 可留），但新 App 的 `ModelRef` 指向 MT3。
+- 仍未做：**没有推送 commits，也没有发布线上 `models-v1` 新清单**。线上当前仍是 MT2；要正式放开下载，需要把 `libs/llama.kt` 的 `7406383` 与外层 `master` 推送到 GitHub（或手动更新 `models-v1` 资产），并发布带新 `PACKAGE_DIGEST` 的 APK。旧版 App 不兼容新清单。
