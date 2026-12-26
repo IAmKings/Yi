@@ -6,6 +6,8 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-26
+
 ### Added
 
 - `scripts/check-docs.py` + `.github/workflows/docs.yml`：校验文档里的链接与图片。
