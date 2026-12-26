@@ -175,7 +175,7 @@ for f in t:
           else f"| `{name}` | {size/1048576:.1f} MB | — |")
 PY
 
-  log "  （详情已写入 $DETAIL_FILE）"
+  log "  （详情已写入 ${DETAIL_FILE:-}）"
   echo "" >> "$DETAIL_FILE"
 done
 

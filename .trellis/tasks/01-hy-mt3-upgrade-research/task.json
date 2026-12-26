@@ -11,7 +11,7 @@
   "creator": "kuluoluo",
   "assignee": "kuluoluo",
   "createdAt": "2026-12-02",
-  "completedAt": "2026-12-02",
+  "completedAt": "2026-12-26",
   "branch": null,
   "base_branch": null,
   "worktree_path": null,
@@ -21,11 +21,29 @@
   "children": [],
   "parent": null,
   "relatedFiles": [
+    "app/src/main/java/com/yi/app/download/ModelShelfInstaller.kt",
     "app/src/main/java/com/yi/app/download/ModelRepository.kt",
-    "app/src/main/java/com/yi/app/engine/Languages.kt",
+    "app/src/main/java/com/yi/app/ui/MainViewModel.kt",
+    "app/src/main/java/com/yi/app/ui/MainScreen.kt",
+    "models/hy-mt3-1.8b-1.25bit/1/manifest.json",
+    ".github/workflows/models.yml",
+    ".github/workflows/release.yml",
     "app/src/main/java/com/yi/app/engine/TranslationEngine.kt",
-    "libs/llama.kt/patches/0003-stq1_0-support.patch"
+    "app/src/main/java/com/yi/app/engine/Languages.kt",
+    "libs/llama.kt/patches/0003-stq1_0-support.patch",
+    "libs/llama.kt/patches/0006-stq1_0-hymt3-type44-alias.patch",
+    "libs/llama.kt/llama-kt/src/main/cpp/gguf.cpp",
+    "libs/llama.kt/llama-kt/src/main/cpp/llama-model-loader.cpp"
   ],
-  "notes": "结论：暂不升级，等官方 AngelSlim 版 1.25bit。官方于 2026-11-26 在 HF Discussion #1 承诺『预计下周发布 Hy-MT3-1.8B 2bit 与 1.25bit gguf』。自研量化路线已被实测证伪（STQ1_0 对 1.8B 必须 QAT，PTQ 产出乱码）。架构与 chat template 与 Hy-MT2 完全一致，发布后属纯权重替换。监测目标须为 AngelSlim 组织而非 tencent。详见 report.md v2",
-  "meta": {}
+  "notes": "结论：已升级。2026-12-25 监测确认 AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF 发布（461,860,960 B，sha256 ee496477…26cf）；2026-12-26 实测其架构/tokenizer/chat template/张量布局与 MT2 一致，但 STQ1_0 张量号为 44、file_type=43（PR #22836 合回 master 的编号）。llama.kt patch 0006 按 file_type==43 && arch==\"hunyuan-dense\" 归一为 STQ1_0（子模块 7406383，外层 4ec7de7）；真机 23078PND5G/Android 14 加载 224 个 stq1_0 张量成功，EN↔ZH 短句与长段翻译正常、EOS 正常停止，MT2 回归通过。模型清单已切到 models/hy-mt3-1.8b-1.25bit/1/manifest.json（modelId hy-mt3-1.8b-1.25bit，contentId 2577295f…e154），App 常量/文案/工作流同步；旧版 App 的 PACKAGE_DIGEST 仍为 MT2，需与新 APK 配套发布。遗留：§8.2 上下文 8192、§8.3 采样、§8.4 102 语言表、§8.5 提示词措辞。详见 report.md v3",
+  "meta": {
+    "reportVersion": "v3",
+    "model": "Hy-MT3-1.8B-1.25bit",
+    "manifest": "models/hy-mt3-1.8b-1.25bit/1/manifest.json",
+    "contentId": "2577295f493454fa6811abe83e4b71833bb8f453d389488d9c3226a9d490e154",
+    "enginePatch": "0006-stq1_0-hymt3-type44-alias.patch",
+    "engineSubmoduleCommit": "7406383",
+    "verifiedOn": "2026-12-26",
+    "verifiedDevice": "23078PND5G (Android 14, arm64-v8a)"
+  }
 }

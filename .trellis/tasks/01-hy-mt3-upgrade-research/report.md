@@ -2,12 +2,12 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v2**（2026-12-03 修订，见文末修订记录） |
-| 调研日期 | 2026-12-02（初版）/ 2026-12-03（补充官方承诺） |
+| 版本 | **v3**（2026-12-26 更新：发布实测、升级落地与清单切换，见文末新增章节） |
+| 调研日期 | 2026-12-02（初版）/ 2026-12-03（补充官方承诺）/ 2026-12-26（升级验证） |
 | 触发原因 | Hy 系列模型重新发布，评估是否把内置模型从 Hy-MT2-1.8B-1.25Bit 迁移到 Hy-MT3 |
-| 结论 | **暂不升级，等待官方 AngelSlim 版 1.25bit**（官方已承诺 2026-12 初发布） |
-| 代码影响 | 无（本次仅调研，未改动任何代码） |
-| 复评条件 | 见第 10 节「重新评估的触发条件」 |
+| 结论 | **已升级**：Hy-MT3-1.8B-1.25bit 通过 type 44 归一补丁与真机验证，模型清单已切换；§8.2–8.5 质量项待做 |
+| 代码影响 | 有：`llama.kt` patch 0006、模型清单 `models/hy-mt3-1.8b-1.25bit/1/manifest.json`、App 型号常量/文案与工作流路径 |
+| 复评条件 | 已触发并完成，见第 10 节与文末「升级落地（2026-12-26）」 |
 
 ---
 
@@ -402,3 +402,256 @@ curl -s "https://hf-mirror.com/api/models?author=tencent&limit=100"   | grep -iE
 |---|---|---|
 | v1 | 2026-12-02 | 初版：确认无 1.25bit，四方案对比，结论暂不升级 |
 | v2 | 2026-12-03 | ① 补充官方承诺（AngelSlim 将于 2026-12 初发布 1.25bit / 2bit）；② 新增 6.4，用实测证据**推翻** v1 对「自研量化可行」的判断，方案 C 从「可行但成本高」改为「已排除」；③ 更正 v1 附录中关于 `llama-quantize` 不识别的推断；④ 新增 8.6 EOS 停止问题；⑤ 修正监测目标为 AngelSlim 组织（v1 只查 tencent 会漏），并给出预期仓库名与体积；⑥ 决策从「无限期等待」细化为「等待官方承诺版本」 |
+| v3 | 2026-12-26 | 追加「升级落地（2026-12-26）」：确认 Hy-MT3 的 STQ1_0 type id 为 44（非 42）；落地 llama.kt patch 0006 并真机验证；模型清单切换到 MT3；记录仍待处理的 §8.2–8.5 |
+
+---
+
+## 发布实测（2026-12-18）
+
+> 2026-12-18 23:25（+0800）`scripts/watch-hy-mt3-release.sh` 返回 `RESULT: RELEASED ...`。
+> 本节仅为监测记录，前文章节未改动。原始快照：`.dsh/hy-mt3-watch/released-20261218-232530.md`（数据源 `hf-mirror.com`）。
+
+### 监测结果
+
+- AngelSlim 组织下已出现 Hy-MT3-1.8B 极限量化仓库（4 个候选名命中，按大小写去重后为 2 个 GGUF 仓库），另有 2 个非 GGUF 的 BF16 源权重仓库。
+- `tencent` 组织下无对应极限量化仓库：`tencent/Hy-MT3-1.8B-1.25Bit-GGUF`、`tencent/Hy-MT3-1.8B-2Bit-GGUF` 均返回 HTTP 401（未发布；该组织下 6 个 Hy-MT3 仓库均非极限量化）。
+
+### 仓库元数据（`https://hf-mirror.com/api/models/<repo>`）
+
+| 仓库 | createdAt | lastModified | gguf.total | gguf.architecture | gguf.context_length | 类型 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `AngelSlim/Hy-MT3-1.8B-1.25bit` | 2026-12-14T13:20:45.000Z | 2026-12-17T08:11:12.000Z | — | — | — | BF16 源权重（`model.safetensors` 3,582,202,056 bytes，无 GGUF） |
+| `AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF` | 2026-12-17T03:18:25.000Z | 2026-12-17T08:09:03.000Z | 1,791,080,448 | `hunyuan-dense` | 262144 | GGUF |
+| `AngelSlim/Hy-MT3-1.8B-1.25Bit-GGUF` | 2026-12-17T03:18:25.000Z | 2026-12-17T08:09:03.000Z | 1,791,080,448 | `hunyuan-dense` | 262144 | GGUF（与上一行为同一仓库，repo sha `0d4aab47…`） |
+| `AngelSlim/Hy-MT3-1.8B-2bit` | 2026-12-17T03:18:25.000Z | 2026-12-17T08:10:15.000Z | — | — | — | BF16 源权重（`model.safetensors` 3,582,202,056 bytes，无 GGUF） |
+| `AngelSlim/Hy-MT3-1.8B-2bit-GGUF` | 2026-12-17T03:18:25.000Z | 2026-12-17T08:08:45.000Z | 1,791,080,448 | `hunyuan-dense` | 262144 | GGUF |
+| `AngelSlim/Hy-MT3-1.8B-2Bit-GGUF` | 2026-12-17T03:18:25.000Z | 2026-12-17T08:08:45.000Z | 1,791,080,448 | `hunyuan-dense` | 262144 | GGUF（与上一行为同一仓库，repo sha `a749811f…`） |
+
+两个 GGUF 仓库的 `gguf.bos_token` 均为 `<｜hy_begin▁of▁sentence｜>`，`gguf.eos_token` 均为 `<｜hy_place▁holder▁no▁2｜>`；`gguf.chat_template` 均为 654 字节，与现役 `tencent/Hy-MT2-1.8B-1.25Bit-GGUF` 逐字节相同（新 1.25bit、新 2bit、现役三者一致）。
+
+### GGUF 文件与下载地址
+
+| 仓库 | 文件 | 体积 | LFS sha256 | 下载地址 |
+| --- | --- | --- | --- | --- |
+| `AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF` | `Hy-MT3-1.8B-1.25bit.gguf` | 440.5 MB（461,860,960 bytes） | `ee49647762285b7febad4cfa91b00ad0dcce08de7adc4e4645acb2740cf326cf` | https://huggingface.co/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF/resolve/main/Hy-MT3-1.8B-1.25bit.gguf |
+| `AngelSlim/Hy-MT3-1.8B-2bit-GGUF` | `Hy-MT3-1.8B-2bit.gguf` | 572.7 MB（600,535,168 bytes） | `e31af55485fc56411d18b6616388579bc3dc6f7b88be3c0f68d1ca6fbdf24c88` | https://huggingface.co/AngelSlim/Hy-MT3-1.8B-2bit-GGUF/resolve/main/Hy-MT3-1.8B-2bit.gguf |
+
+### 同构判定与结论
+
+- **与现役同构：是。** 新 1.25bit 与 2bit GGUF 的 `gguf.total` 均为 1,791,080,448（与现役 `tencent/Hy-MT2-1.8B-1.25bit-GGUF` 的 1,791,080,448 一致），`gguf.architecture` 均为 `hunyuan-dense`（与现役一致），`gguf.context_length` 均为 262144；chat_template 逐字节相同（654 bytes）。
+- **能否直接替换：** 结构上属于纯权重替换，可按报告 §6 的路线用新 1.25bit 权重平替现役；§6.1「没有 1.25bit」的阻碍已被填补，产物落在 §6.3 预期的 ~440 MB 量级。体积对比：新 1.25bit 440.5 MB（461,860,960 bytes）vs 现役 440.5 MB（461,860,800 bytes，仅多 160 bytes）；sha256 由 `cc497fe8f033b52b…` 变为 `ee49647762285b7f…`。2bit 为 572.7 MB（600,535,168 bytes），同构，可作备选。
+- **注意（实测元数据未覆盖、仍需验证）：** 新 GGUF 的 README 明确要求使用包含 [ggml-org/llama.cpp PR #22836](https://github.com/ggml-org/llama.cpp/pull/22836) STQ1_0 三元量化内核的 llama.cpp 构建，同为 ~1.31 bpw ternary STQ1_0；报告 §8.1 的 ggml type id（是否仍为 42）无法从 API 元数据取得，需在集成时确认；§8.2–§8.6（上下文按模型卡压回 8192、采样参数、102 语言表、指令措辞、EOS 停止验收）仍按报告清单处理。
+
+---
+
+## 发布实测（2026-12-19）
+
+> 2026-12-19 20:00（+0800）`scripts/watch-hy-mt3-release.sh` 返回 `RESULT: RELEASED ...`。本节仅为监测记录，前文章节未改动。原始快照：`.dsh/hy-mt3-watch/released-20261219-200024.md`（数据源 `hf-mirror.com`）。
+
+### 监测结果
+
+- AngelSlim 组织下已发布 Hy-MT3-1.8B 极限量化（6 个候选名命中，按大小写去重后为 2 个 GGUF 仓库 + 2 个 BF16 源权重仓库）。
+- `tencent` 组织下无对应极限量化仓库：`tencent/Hy-MT3-1.8B-1.25Bit-GGUF`、`tencent/Hy-MT3-1.8B-2Bit-GGUF` 均返回 HTTP 401（未发布）。
+
+### 仓库元数据（`https://hf-mirror.com/api/models/<repo>`）
+
+| 仓库 | createdAt | lastModified | gguf.total | gguf.architecture | gguf.context_length | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF` | 2026-12-17T03:18:25.000Z | 2026-12-18T17:53:43.000Z | 1,791,080,448 | `hunyuan-dense` | 262144 | sha `469fb4f8…`（`…1.25Bit-GGUF` 为同一仓库） |
+| `AngelSlim/Hy-MT3-1.8B-2bit-GGUF` | 2026-12-17T03:18:25.000Z | 2026-12-18T17:53:43.000Z | 1,791,080,448 | `hunyuan-dense` | 262144 | sha `b00d5c27…`（`…2Bit-GGUF` 为同一仓库） |
+| `AngelSlim/Hy-MT3-1.8B-1.25bit` | 2026-12-14T13:20:45.000Z | 2026-12-18T17:53:45.000Z | — | — | — | BF16 源权重（无 GGUF） |
+| `AngelSlim/Hy-MT3-1.8B-2bit` | 2026-12-17T03:18:25.000Z | 2026-12-17T08:10:15.000Z | — | — | — | BF16 源权重（无 GGUF） |
+
+两个 GGUF 仓库的 `gguf.bos_token` 均为 `<｜hy_begin▁of▁sentence｜>`，`gguf.eos_token` 均为 `<｜hy_place▁holder▁no▁2｜>`；`gguf.chat_template` 均为 596 字符 / 654 UTF-8 字节，与现役 `tencent/Hy-MT2-1.8B-1.25Bit-GGUF` 逐字节相同（SHA-256 前缀 `b7491ec0e9c869df`）。
+
+### GGUF 文件与下载地址
+
+| 仓库 | 文件 | 体积 | LFS sha256 | 下载地址 |
+| --- | --- | --- | --- | --- |
+| `AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF` | `Hy-MT3-1.8B-1.25bit.gguf` | 440.5 MB（461,860,960 bytes） | `ee49647762285b7febad4cfa91b00ad0dcce08de7adc4e4645acb2740cf326cf` | https://huggingface.co/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF/resolve/main/Hy-MT3-1.8B-1.25bit.gguf |
+| `AngelSlim/Hy-MT3-1.8B-2bit-GGUF` | `Hy-MT3-1.8B-2bit.gguf` | 572.7 MB（600,535,168 bytes） | `e31af55485fc56411d18b6616388579bc3dc6f7b88be3c0f68d1ca6fbdf24c88` | https://huggingface.co/AngelSlim/Hy-MT3-1.8B-2bit-GGUF/resolve/main/Hy-MT3-1.8B-2bit.gguf |
+
+### 同构判定与结论
+
+- **与现役同构：是。** 新 1.25bit 与 2bit GGUF 的 `gguf.total` 均为 1,791,080,448、`gguf.architecture` 均为 `hunyuan-dense`、`gguf.context_length` 均为 262144，三项与现役 `tencent/Hy-MT2-1.8B-1.25Bit-GGUF` 逐一相同；chat_template 逐字节相同 ⇒ 属纯权重替换（tokenizer 与 chat template 可原样复用）。
+- **能否按报告 §6 直接替换：** §6.1「没有 1.25bit」的阻碍已被填补，可按 §6.3 预期路线替换现役 1.25bit 权重。新 1.25bit 440.5 MB（461,860,960 bytes）比现役 440.5 MB（461,860,800 bytes）仅多 160 bytes；sha256 由 `cc497fe8…` 变为 `ee496477…`。2bit 为 572.7 MB，同构，可作备选。
+- **仍需验证（元数据未覆盖）：** 新 GGUF 仍为 STQ1_0 三元量化，需确认 ggml type id 是否仍为 42（报告 §8.1）；§8.2–§8.6（上下文压回 8192、采样参数、102 语言表、指令措辞、EOS 停止验收）仍按报告清单处理。
+
+---
+
+## 发布实测（2026-12-21）
+
+> 2026-12-21 20:00（+0800）`scripts/watch-hy-mt3-release.sh` 返回 `RESULT: RELEASED ...`。本节仅为监测记录，前文章节未改动。原始快照：`.dsh/hy-mt3-watch/released-20261221-200019.md`（数据源 `hf-mirror.com`）。
+
+### 监测结果
+
+- AngelSlim 组织下命中 6 个候选名（大小写去重后为 2 个 GGUF 仓库 + 2 个 BF16 源权重仓库）。
+- `tencent/Hy-MT3-1.8B-1.25Bit-GGUF`、`tencent/Hy-MT3-1.8B-2Bit-GGUF` 仍返回 HTTP 401（未发布）。
+
+### 仓库元数据（`https://hf-mirror.com/api/models/<repo>`）
+
+| 仓库 | createdAt | lastModified | gguf.total | gguf.architecture | gguf.context_length |
+| --- | --- | --- | --- | --- | --- |
+| `AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF` | 2026-12-17T03:18:25.000Z | 2026-12-18T17:53:43.000Z | 1,791,080,448 | `hunyuan-dense` | 262144 |
+| `AngelSlim/Hy-MT3-1.8B-2bit-GGUF` | 2026-12-17T03:18:25.000Z | 2026-12-18T17:53:43.000Z | 1,791,080,448 | `hunyuan-dense` | 262144 |
+| `AngelSlim/Hy-MT3-1.8B-1.25Bit-GGUF` | 2026-12-17T03:18:25.000Z | 2026-12-18T17:53:43.000Z | 1,791,080,448 | `hunyuan-dense` | 262144 |
+| `AngelSlim/Hy-MT3-1.8B-2Bit-GGUF` | 2026-12-17T03:18:25.000Z | 2026-12-18T17:53:43.000Z | 1,791,080,448 | `hunyuan-dense` | 262144 |
+| `AngelSlim/Hy-MT3-1.8B-1.25bit` | 2026-12-14T13:20:45.000Z | 2026-12-18T17:53:45.000Z | — | — | — |
+| `AngelSlim/Hy-MT3-1.8B-2bit` | 2026-12-17T03:18:25.000Z | 2026-12-17T08:10:15.000Z | — | — | — |
+
+大/小写 GGUF 名称指向同一仓库（sha 分别为 `469fb4f8…`、`b00d5c27…`）；两款 BF16 仓库无 GGUF 字段。
+
+### GGUF 文件与下载地址
+
+| 仓库 | 文件 | 体积 | LFS sha256 | 下载地址 |
+| --- | --- | --- | --- | --- |
+| `AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF` | `Hy-MT3-1.8B-1.25bit.gguf` | 440.5 MB（461,860,960 bytes） | `ee49647762285b7febad4cfa91b00ad0dcce08de7adc4e4645acb2740cf326cf` | https://huggingface.co/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF/resolve/main/Hy-MT3-1.8B-1.25bit.gguf |
+| `AngelSlim/Hy-MT3-1.8B-2bit-GGUF` | `Hy-MT3-1.8B-2bit.gguf` | 572.7 MB（600,535,168 bytes） | `e31af55485fc56411d18b6616388579bc3dc6f7b88be3c0f68d1ca6fbdf24c88` | https://huggingface.co/AngelSlim/Hy-MT3-1.8B-2bit-GGUF/resolve/main/Hy-MT3-1.8B-2bit.gguf |
+
+### 同构判定与结论
+
+- **与现役同构：是。** 两款新 GGUF 的 `gguf.total`=1,791,080,448、`gguf.architecture`=`hunyuan-dense`、`gguf.context_length`=262144，与现役 `tencent/Hy-MT2-1.8B-1.25Bit-GGUF`（1,791,080,448 / `hunyuan-dense` / 262144）逐项一致 ⇒ 属纯权重替换（tokenizer 与 chat template 可原样复用）。
+- **能否按报告 §6 直接替换：** 可以——§6.1「没有 1.25bit」的阻碍已被填补，可按 §6.3 预期路线替换现役 1.25bit 权重。体积对比：新 1.25bit 440.5 MB（461,860,960 bytes）vs 现役 440.5 MB（461,860,800 bytes，仅多 160 bytes），sha256 由 `cc497fe8…` 变为 `ee496477…`；2bit 为 572.7 MB，同构，可作备选。
+- **仍需验证（元数据未覆盖）：** STQ1_0 的 ggml type id 是否仍为 42（§8.1），以及 §8.2–§8.6（上下文、采样参数、语言表、指令措辞、EOS 停止验收）按报告清单处理。
+
+---
+
+## 发布实测（2026-12-23）
+
+> 2026-12-23 20:00（+0800）执行 `bash scripts/watch-hy-mt3-release.sh`，返回 `RESULT: RELEASED ...`。本节为监测记录，仅追加，前文章节未改动。原始快照：`.dsh/hy-mt3-watch/released-20261223-200018.md`（数据源 `hf-mirror.com`）。
+
+### 监测结果
+
+- AngelSlim 组织已发布（列表命中）：`AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF`（含大小写变体 `…1.25Bit-GGUF`）、`AngelSlim/Hy-MT3-1.8B-2bit-GGUF`（含大小写变体 `…2Bit-GGUF`），以及两个无 GGUF 的 BF16 源权重仓库 `AngelSlim/Hy-MT3-1.8B-1.25bit`、`AngelSlim/Hy-MT3-1.8B-2bit`。
+- `tencent/Hy-MT3-1.8B-1.25Bit-GGUF`、`tencent/Hy-MT3-1.8B-2Bit-GGUF` 仍返回 HTTP 401（未发布）；tencent 组织下 7 个 Hy-MT3 仓库均非极限量化。
+
+### 仓库元数据（`https://hf-mirror.com/api/models/<repo>`）
+
+| 仓库 | createdAt | lastModified | gguf.total | gguf.architecture | gguf.context_length |
+| --- | --- | --- | --- | --- | --- |
+| `AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF` | 2026-12-17T03:18:25.000Z | 2026-12-18T17:53:43.000Z | 1,791,080,448 | `hunyuan-dense` | 262144 |
+| `AngelSlim/Hy-MT3-1.8B-2bit-GGUF` | 2026-12-17T03:18:25.000Z | 2026-12-18T17:53:43.000Z | 1,791,080,448 | `hunyuan-dense` | 262144 |
+
+大小写仓库名指向同一仓库（sha 分别为 `469fb4f8…`、`b00d5c27…`）；`gguf.bos_token` 均为 `<｜hy_begin▁of▁sentence｜>`，`gguf.eos_token` 均为 `<｜hy_place▁holder▁no▁2｜>`，chat_template 与现役一致。
+
+### GGUF 文件与下载地址
+
+| 仓库 | 文件 | 体积 | LFS sha256 | 下载地址 |
+| --- | --- | --- | --- | --- |
+| `AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF` | `Hy-MT3-1.8B-1.25bit.gguf` | 440.5 MB（461,860,960 bytes） | `ee49647762285b7febad4cfa91b00ad0dcce08de7adc4e4645acb2740cf326cf` | https://huggingface.co/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF/resolve/main/Hy-MT3-1.8B-1.25bit.gguf |
+| `AngelSlim/Hy-MT3-1.8B-2bit-GGUF` | `Hy-MT3-1.8B-2bit.gguf` | 572.7 MB（600,535,168 bytes） | `e31af55485fc56411d18b6616388579bc3dc6f7b88be3c0f68d1ca6fbdf24c88` | https://huggingface.co/AngelSlim/Hy-MT3-1.8B-2bit-GGUF/resolve/main/Hy-MT3-1.8B-2bit.gguf |
+
+### 同构判定与结论
+
+- **与现役同构：是。** 新 1.25bit 与 2bit GGUF 的 `gguf.total` 均为 1,791,080,448、`gguf.architecture` 均为 `hunyuan-dense`、`gguf.context_length` 均为 262144，与现役 `tencent/Hy-MT2-1.8B-1.25Bit-GGUF`（1,791,080,448 / `hunyuan-dense` / 262144）逐项相同；chat_template 逐字节相同 ⇒ 属纯权重替换，tokenizer 与 chat template 可原样复用。
+- **能否按报告 §6 直接替换：** 可以——§6.1「没有 1.25bit」的阻碍已被填补，可按 §6.3 预期路线替换现役 1.25bit 权重。对比现役 440.5 MB（461,860,800 bytes，sha256 `cc497fe8…`）：新 1.25bit 440.5 MB（461,860,960 bytes，仅多 160 bytes），sha256 为 `ee496477…`；2bit 为 572.7 MB，同构，可作备选。
+- **仍需验证（元数据未覆盖）：** STQ1_0 的 ggml type id 是否仍为 42（§8.1），以及 §8.2–§8.6（上下文压回 8192、采样参数、102 语言表、指令措辞、EOS 停止验收）按报告清单处理。
+
+---
+
+## 发布实测（2026-12-25）
+
+> 2026-12-25 20:00（+0800）执行 `bash scripts/watch-hy-mt3-release.sh`，返回 `RESULT: RELEASED ...`。本节为监测记录，仅追加，前文章节未改动。原始快照：`.dsh/hy-mt3-watch/released-20261225-200041.md`（数据源 `hf-mirror.com`）。
+
+### 监测结果
+
+- AngelSlim 组织下已发布 Hy-MT3-1.8B 极限量化：1.25bit 与 2bit GGUF 均已上线（含大小写别名，按仓库 sha 去重后为 2 个 GGUF 仓库）；另有两个无 GGUF 的 BF16 源权重仓库。
+- `tencent/Hy-MT3-1.8B-1.25Bit-GGUF`、`tencent/Hy-MT3-1.8B-2Bit-GGUF` 仍返回 HTTP 401（未发布）；tencent 组织下 7 个 Hy-MT3 仓库均非极限量化。
+
+### 仓库元数据（`https://hf-mirror.com/api/models/<repo>`）
+
+| 仓库 | createdAt | lastModified | gguf.total | gguf.architecture | gguf.context_length |
+| --- | --- | --- | --- | --- | --- |
+| `AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF` | 2026-12-17T03:18:25.000Z | 2026-12-18T17:53:43.000Z | 1,791,080,448 | `hunyuan-dense` | 262144 |
+| `AngelSlim/Hy-MT3-1.8B-2bit-GGUF` | 2026-12-17T03:18:25.000Z | 2026-12-18T17:53:43.000Z | 1,791,080,448 | `hunyuan-dense` | 262144 |
+
+大小写别名（`…1.25Bit-GGUF`、`…2Bit-GGUF`）分别指向同一仓库（repo sha 前缀 `469fb4f8…`、`b00d5c27…`）。两款 GGUF 的 `gguf.bos_token` 均为 `<｜hy_begin▁of▁sentence｜>`，`gguf.eos_token` 均为 `<｜hy_place▁holder▁no▁2｜>`，chat_template 与现役一致。
+
+### GGUF 文件与下载地址
+
+| 仓库 | 文件 | 体积 | LFS sha256 | 下载地址 |
+| --- | --- | --- | --- | --- |
+| `AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF` | `Hy-MT3-1.8B-1.25bit.gguf` | 440.5 MB（461,860,960 bytes） | `ee49647762285b7f…` | https://huggingface.co/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF/resolve/main/Hy-MT3-1.8B-1.25bit.gguf |
+| `AngelSlim/Hy-MT3-1.8B-2bit-GGUF` | `Hy-MT3-1.8B-2bit.gguf` | 572.7 MB（600,535,168 bytes） | `e31af55485fc5641…` | https://huggingface.co/AngelSlim/Hy-MT3-1.8B-2bit-GGUF/resolve/main/Hy-MT3-1.8B-2bit.gguf |
+
+### 同构判定与结论
+
+- **与现役同构：是。** 新 1.25bit 与 2bit GGUF 的 `gguf.total` 均为 1,791,080,448、`gguf.architecture` 均为 `hunyuan-dense`、`gguf.context_length` 均为 262144，与现役 `tencent/Hy-MT2-1.8B-1.25Bit-GGUF`（1,791,080,448 / `hunyuan-dense` / 262144）相同 ⇒ 属纯权重替换，tokenizer 与 chat template 可原样复用。
+- **能否按报告 §6 直接替换：** 可以——§6.1「没有 1.25bit」的阻碍已被填补，可按 §6.3 预期路线替换现役 1.25bit 权重。对比现役 440.5 MB（461,860,800 bytes，sha256 `cc497fe8…`）：新 1.25bit 440.5 MB（461,860,960 bytes，仅多 160 bytes），sha256 为 `ee496477…`；2bit 为 572.7 MB，同构，可作备选。
+- **仍需验证（元数据未覆盖）：** STQ1_0 的 ggml type id 是否仍为 42（§8.1），以及 §8.2–§8.6（上下文压回 8192、采样参数、102 语言表、指令措辞、EOS 停止验收）按报告清单处理。
+
+---
+
+## 升级落地（2026-12-26）
+
+> 发布核对 + llama.kt 补丁 + 真机实测 + 清单切换记录。前文 v2 的「暂不升级」是 2026-12-03 的阶段性结论；本节起以切换后的仓库清单为准；真正发布到线上需与新版 APK 配套。
+
+### 1. 目标模型与文件头实测
+
+- 选用仓库：`AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF`（HF repo sha `469fb4f878f01d88f600eefc38de71b4f527ebca`，license Apache-2.0）
+- 文件：`Hy-MT3-1.8B-1.25bit.gguf`
+  - 体积：**461,860,960 bytes**（440.5 MiB，比现役 MT2 的 461,860,800 多 160 bytes）
+  - sha256：`ee49647762285b7febad4cfa91b00ad0dcce08de7adc4e4645acb2740cf326cf`（整文件下载到本机后 `shasum -a 256` 核对一致）
+  - 三个下载源 HEAD 均返回 200 且 `Content-Length=461860960`：ModelScope（国内直连）、`huggingface.co`、`hf-mirror.com`
+- GGUF 文件头（自写解析器读取前 8 MB）与 MT2 v1 对比：
+
+| 项 | 现役 MT2 1.25bit | Hy-MT3 1.25bit |
+|---|---|---|
+| 张量总数 | 354（129 F32 + 1 Q6_K + 224 量化） | 354（同左） |
+| 张量名 / 维度 / 数据偏移 | — | **逐项完全一致** |
+| 量化张量类型 | ggml type **42** | ggml type **44** |
+| `general.file_type` | 41 | **43** |
+| 量化块几何 | 42 B / 256 权重（1.3125 bpw） | 同左（首个量化张量 4096 块 scale 全为正、nibble 分布一致） |
+| tokenizer tokens / merges / token_type | 120818 / 119758 / 120818 | 逐项 sha256 一致 |
+| `tokenizer.chat_template` | 596 字符 | 逐字节一致（sha256 前缀 `b7491ec0e9c869df`） |
+| 额外元数据 | — | `general.sampling.penalty_repeat=1.05`、`add_bos/eos=False`、`clean_spaces=True` |
+
+- **type id 结论：新模型不是 42。** 上游 `ggml-org/llama.cpp` master 已把 42 占给 `Q2_0`、43 占给 `F8_E4M3`；PR #22836（仍 open，最后更新 2026-11-17，原始 diff 里写 `GGML_TYPE_STQ1_0=43` / `MOSTLY_STQ1_0=42`）合回 master 重新编号后，STQ1_0 落在 **44**，`general.file_type` 落在 **43**。载荷本身仍是同一套 STQ1_0（张量偏移与块大小逐字节对齐 MT2）。
+- 因此 §8.1 的悬念已解：结构同构成立，但当时 vendored `llama.kt` 的 `LM_GGML_TYPE_COUNT=43` 不认 44，原样加载会在 `gguf.cpp` 报 `tensor '...' has invalid ggml type 44`，**不能免补丁直接用**。
+
+### 2. 引擎补丁（llama.kt patch 0006）
+
+- 子模块 `libs/llama.kt` 提交 `7406383`（父 `9e8b0c3`），外层仓库提交 `4ec7de7`；新增补丁文件 `patches/0006-stq1_0-hymt3-type44-alias.patch`，在干净的 `9e8b0c3` 上 `git apply --check` 通过。
+- 判定与改动：
+  - 条件：`general.file_type == 43` **且** `general.architecture == "hunyuan-dense"`；
+  - `gguf.cpp`：在张量类型范围检查**之前**把 type 44 归一为 `LM_GGML_TYPE_STQ1_0(42)`（与既有 type 40 归一同样先于 `type_size / blck_size / nb[]` 计算）；
+  - `llama-model-loader.cpp`：`create_tensor()` 里同步做一次 44→STQ1_0 映射；
+  - `ggml.h` 枚举、`type_traits`、NEON kernel 均未动。
+- 编译注意：本地工作树缺被 `.gitignore` 忽略的 Vulkan 生成 shader（`ggml-vulkan/shaders/*.cpp`），首次 `:app:assembleDebug` 链接报 `matmul_f32_f32_data` 等未定义；用 `third_party/llama.cpp` + `glslc` 重新生成 136 个 shader 后编译通过（1m26s）。这与补丁无关，但新机器首次构建需要先 bootstrap 或重跑 shader 生成。
+
+### 3. 真机验证（2026-12-26，23078PND5G / Android 14 / arm64-v8a / 0.3.3 debug）
+
+- 加载：日志 `llama_model_loader: - type stq1_0: 224 tensors` → `TensaiJNI: loadModel OK` → 后端 `CPU: CPU`；metadata `fileType=43`、`file_size_bytes=461860960`、`param_count=1791080448`；加载耗时 1613 ms。
+- 走 App 正式引擎路径（内置 chat template + 现有 MT2 采样参数 `temp=0.7 / top_k=20 / top_p=0.6 / min_p=0.05`）的仪器测试结果：
+
+| 用例 | 输出 | 采样 token / 上限 | 耗时 |
+|---|---|---|---|
+| EN→ZH 短句 `The weather is really nice today.` | `今天天气真不错。` | 4 / 256 | 4460 ms |
+| EN→ZH 长段（设计评审会议通知，3 句） | `设计评审定于周四下午在三楼的大会议室进行。请确保投影仪已连接，且幻灯片是最新的。如无法出席，请在周三中午前将您的意见发送给设计团队，以便他们在会议前予以采纳。` | 44 / 512 | 11829 ms |
+| ZH→EN 短句 `今天的天气真好。` | `The weather is really nice today.` | 6 / 256 | 8841 ms |
+
+- 真实 UI 路径（侧载同一份 GGUF、点「翻译」）短句实测亦正常输出 `今天天气真好。`。
+- **EOS / 停止验收**：长段 44 tokens 明显小于 512 上限且自然停在句号，未出现 §8.6 担心的不停止继续幻觉；三个用例均无 `<｜hy_Assistant｜>` 等模板片段泄漏、无 `U+FFFD` 乱码、无指令回显。
+- 回归：恢复现役 MT2 权重后重新加载 `loadModel OK`；`:app:testDebugUnitTest` 通过。上述耗时来自 debug 原生构建，不能当作性能基准。
+- 备注：验证用 `connectedDebugAndroidTest` 跑完后 Gradle 自动卸载了 App，清掉了真机上该 App 的私有数据（历史/设置）；已重装主 debug APK、恢复「所有文件访问权限」并切回共享默认目录，共享目录里的 MT2 权重未受影响且重新加载成功。测试用临时仪器测试与侧载模型均已清理。
+
+### 4. 模型清单与 App 切换
+
+- 清单路径：`models/hy-mt2-1.8b-1.25bit/1/manifest.json` → **`models/hy-mt3-1.8b-1.25bit/1/manifest.json`**
+  - `modelId = hy-mt3-1.8b-1.25bit`，`compatVersion = 1`（tokenizer / chat template 未变，不需要递增）
+  - `entry = Hy-MT3-1.8B-1.25bit.gguf`，`totalBytes = 461860960`
+  - `urls` 顺序：ModelScope → huggingface.co → hf-mirror（三家均已探测可达；派生 hf-first 清单仍由 `models.yml` 自动生成）
+  - `engine.version = 7406383`
+  - 新内容指纹（contentId）＝ **`2577295f493454fa6811abe83e4b71833bb8f453d389488d9c3226a9d490e154`**（由 `{path,size,sha256}` 规范化算得；旧值 `a53bbbef…298f` 对应 MT2）
+- App 常量同步：`YiModel.ID / PACKAGE_DIGEST / ENTRY / SIZE_BYTES`（`ModelShelfInstaller.kt`）；`ModelSpec` 默认 repo/revision/fileName/sizeBytes/sha256 与 `Models.HY_MT3_1_8B_1_25BIT`（`ModelRepository.kt`）；debug 下载源探针（`MainViewModel.kt`）；UI 型号文案（`MainScreen.kt`）。
+- 工作流路径同步：`.github/workflows/models.yml`（`SRC` 与 release notes 说明）、`.github/workflows/release.yml`（`MODEL_MANIFEST`）。
+- 其他文档：README 模型权重链接改指 Hy-MT3；`docs/llama-kt.md` 补 patch 0006 说明；CHANGELOG `[Unreleased]` 记录本次切换。
+- **兼容性提示**：旧版（0.3.3 及以前）APK 硬编码旧 `PACKAGE_DIGEST`，线上清单一旦换成 MT3 会因 contentId 不一致拒绝下载；已装好的 MT2 仍可离线使用。本次仅改仓库文件，未提交推送、未触发 `models-v1` 发布，真正上线需与新版 APK 配套发版。
+
+### 5. 本次未做（后续项）
+
+- §8.2 上下文上限：设置里仍可按 MT2 习惯选到更高值，尚未压回 8192。
+- §8.3 采样参数：引擎/App 仍用 MT2 参数（保留 `min_p=0.05`，未加 `repetition_penalty=1.05`；`SamplingParams`/JNI 目前没有 repetition penalty 入参，需要扩接口）。
+- §8.4 语言表：`Languages.kt` 仍为 MT2 的 38 种，未扩到 102 种。
+- §8.5 指令措辞：`TranslationPrompts` 仍为 MT2 的 `Translate the following text into …` 句式，未切换 Hy-MT3 模型卡推荐措辞。
+- 版本号 / CHANGELOG 版本小节尚未切到新版本；MT3 与 MT2 的更大规模质量对比、真机速度基准未做。
