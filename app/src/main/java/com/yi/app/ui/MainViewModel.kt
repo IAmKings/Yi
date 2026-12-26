@@ -56,7 +56,7 @@ class TranslationViewModel(
     private val historyStore: com.yi.app.history.HistoryStore? = null,
 ) : ViewModel() {
 
-    val spec: ModelSpec = Models.HY_MT2_1_8B_1_25BIT
+    val spec: ModelSpec = Models.HY_MT3_1_8B_1_25BIT
     /** 临时排查：设为 true 强制贪心（temp=0）以隔离采样噪声。 */
     private val DEBUG_GREEDY = false
     private fun debugTemp(): Float = if (DEBUG_GREEDY) 0f else settingsFlow.value.temperature
@@ -432,9 +432,9 @@ class TranslationViewModel(
         if (com.yi.app.BuildConfig.DEBUG) {
             installer.logDiagnostics()
             installer.probeSources(listOf(
-                "https://modelscope.cn/models/AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF/resolve/master/Hy-MT2-1.8B-1.25Bit.gguf",
-                "https://hf-mirror.com/AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF/resolve/main/Hy-MT2-1.8B-1.25Bit.gguf",
-                "https://huggingface.co/AngelSlim/Hy-MT2-1.8B-1.25Bit-GGUF/resolve/main/Hy-MT2-1.8B-1.25Bit.gguf",
+                "https://modelscope.cn/models/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF/resolve/master/Hy-MT3-1.8B-1.25bit.gguf",
+                "https://hf-mirror.com/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF/resolve/main/Hy-MT3-1.8B-1.25bit.gguf",
+                "https://huggingface.co/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF/resolve/main/Hy-MT3-1.8B-1.25bit.gguf",
                 "https://gh-proxy.com/https://github.com/IAmKings/Yi/releases/download/models-v1/manifest.json",
             ))
         }

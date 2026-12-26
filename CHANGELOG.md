@@ -14,6 +14,14 @@ versioning follows [SemVer](https://semver.org/).
 
 ### Changed
 
+- 内置模型切换到 **Hy-MT3-1.8B-1.25bit**（AngelSlim 官方 QAT 版，`Hy-MT3-1.8B-1.25bit.gguf`，
+  461,860,960 B，sha256 `ee496477…26cf`）。清单迁到 `models/hy-mt3-1.8b-1.25bit/1/manifest.json`
+  （`modelId=hy-mt3-1.8b-1.25bit`，contentId `2577295f…e154`）：真机实测该 GGUF 用 rebase 后的
+  STQ1_0 编号（张量 type 44、`general.file_type=43`），`llama.kt` 新增 patch 0006 按
+  `file_type==43 && arch=="hunyuan-dense"` 归一为 STQ1_0；App 的 `YiModel` 常量、`ModelSpec`、
+  UI 型号文案、下载源探针以及两个工作流里的清单路径同步更新。旧版 App 的 `PACKAGE_DIGEST`
+  仍是 MT2，发布新清单后需搭配新版 App 才能拉取 MT3；上下文上限、采样参数、语言表、提示词
+  措辞（报告 §8.2–8.5）本次未改。
 - README 重写为面向使用者的短文（373 行 / 13,979 字 → 155 行 / 3,774 字）：
   先说清楚「这是什么、为什么值得装、怎么用、跑多快、有什么限制」，把补丁细节、
   bootstrap 断点、V8 内存做法、v2 取证过程拆到 `docs/` 四个专题文档

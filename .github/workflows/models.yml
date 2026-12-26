@@ -27,7 +27,7 @@ jobs:
       - name: Locate manifest
         id: find
         run: |
-          SRC="models/hy-mt2-1.8b-1.25bit/1/manifest.json"
+          SRC="models/hy-mt3-1.8b-1.25bit/1/manifest.json"
           if [ ! -f "$SRC" ]; then
             echo "::error::$SRC 不存在"
             exit 1
@@ -102,8 +102,9 @@ jobs:
           - `manifest-hf-first.json`：同一份内容的派生版本，`huggingface.co` 提到最前（国外优先）
 
 
-          当前模型：Hy-MT2-1.8B-1.25Bit.gguf（461,860,800 字节，id `hy-mt2-1.8b-1.25bit`，
-          contentId `a53bbbef…298f`）。v2 权重（`1.25bit-v2`）能加载但反量化结果退化，暂不启用。
+          当前模型：Hy-MT3-1.8B-1.25bit.gguf（461,860,960 字节，id `hy-mt3-1.8b-1.25bit`，
+          contentId `2577295f…e154`）。AngelSlim 官方 QAT 版；需搭配含 STQ1_0 type 44
+          归一（llama.kt 7406383 / patch 0006）的 App 版本。
           EOF
           gh release create models-v1 --title "模型清单" --notes-file /tmp/notes.md
 

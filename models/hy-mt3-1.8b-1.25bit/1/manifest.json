@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "modelId": "hy-mt3-1.8b-1.25bit",
+  "compatVersion": 1,
+  "entry": "Hy-MT3-1.8B-1.25bit.gguf",
+  "totalBytes": 461860960,
+  "files": [
+    {
+      "path": "Hy-MT3-1.8B-1.25bit.gguf",
+      "size": 461860960,
+      "sha256": "ee49647762285b7febad4cfa91b00ad0dcce08de7adc4e4645acb2740cf326cf",
+      "url": "https://modelscope.cn/models/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF/resolve/master/Hy-MT3-1.8B-1.25bit.gguf",
+      "urls": [
+        "https://modelscope.cn/models/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF/resolve/master/Hy-MT3-1.8B-1.25bit.gguf",
+        "https://huggingface.co/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF/resolve/main/Hy-MT3-1.8B-1.25bit.gguf",
+        "https://hf-mirror.com/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF/resolve/main/Hy-MT3-1.8B-1.25bit.gguf"
+      ]
+    }
+  ],
+  "engine": {
+    "name": "llama.kt",
+    "version": "7406383",
+    "requiredAbis": [
+      "arm64-v8a"
+    ]
+  }
+}

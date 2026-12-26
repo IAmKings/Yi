@@ -187,7 +187,7 @@ fun MainScreen(vm: TranslationViewModel, initialSource: String? = null) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 when (val s = engineState) {
                     is EngineUiState.NoModel -> {
-                        Text("模型未安装 — Hy-MT2-1.8B (1.25bit, 440MB)")
+                        Text("模型未安装 — Hy-MT3-1.8B (1.25bit, 440MB)")
                         if (vm.hasSavedDir()) {
                             Text(
                                 "已选目录：${vm.savedDirSummary()}\n未在该目录找到可用 .gguf，只能去下载",
@@ -231,7 +231,7 @@ fun MainScreen(vm: TranslationViewModel, initialSource: String? = null) {
                     is EngineUiState.Ready -> {
                         Text("就绪 · 后端：${s.backend}")
                         Text(
-                            "Hy-MT2-1.8B · CPU · ${settings.contextSize} ctx",
+                            "Hy-MT3-1.8B · CPU · ${settings.contextSize} ctx",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         TextButton(onClick = { dirPicker.launch(null) }) { Text("从目录重新加载") }

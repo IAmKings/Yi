@@ -153,5 +153,5 @@ docs/           # 深度技术文档
 ## License
 
 - 应用代码：Apache-2.0
-- 模型权重：[Hy-MT2](https://huggingface.co/tencent/Hy-MT2-1.8B) 系列，Apache-2.0
+- 模型权重：[Hy-MT3](https://huggingface.co/tencent/Hy-MT3-1.8B) 系列，Apache-2.0
 - 推理引擎 llama.kt / llama.cpp 及其依赖，各自许可

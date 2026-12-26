@@ -150,7 +150,7 @@ jobs:
           fi
           echo "body.md 抽出 $(grep -c . body.md || true) 行非空内容"
 
-          MODEL_MANIFEST="models/hy-mt2-1.8b-1.25bit/1/manifest.json"
+          MODEL_MANIFEST="models/hy-mt3-1.8b-1.25bit/1/manifest.json"
           if [ -f "$MODEL_MANIFEST" ]; then
             {
               echo

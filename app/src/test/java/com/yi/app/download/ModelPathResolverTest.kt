@@ -18,7 +18,7 @@ class ModelPathResolverTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private val oneGiB = 461_860_800L
+    private val modelBytes = 461_860_960L
 
     private fun named(path: String): File = File(path)
 
@@ -49,7 +49,7 @@ class ModelPathResolverTest {
             activeModelPath = null,
             shelfPath = "/shelf/model.gguf",
             specFile = null,
-            specSizeBytes = oneGiB,
+            specSizeBytes = modelBytes,
             importedDir = null,
         )
 
@@ -60,7 +60,7 @@ class ModelPathResolverTest {
 
     @Test
     fun `spec file with exact size is used`() {
-        val spec = tmp.newFile("Hy-MT2.gguf").apply { writeBytes(ByteArray(4096)) }
+        val spec = tmp.newFile("Hy-MT3.gguf").apply { writeBytes(ByteArray(4096)) }
 
         val resolved = ModelPathResolver.resolve(
             activeModelPath = null,
@@ -85,7 +85,7 @@ class ModelPathResolverTest {
             activeModelPath = null,
             shelfPath = null,
             specFile = null,
-            specSizeBytes = oneGiB,
+            specSizeBytes = modelBytes,
             importedDir = imported,
         )
 
@@ -104,7 +104,7 @@ class ModelPathResolverTest {
             activeModelPath = null,
             shelfPath = null,
             specFile = spec,
-            specSizeBytes = oneGiB,
+            specSizeBytes = modelBytes,
             importedDir = imported,
         )
 
@@ -121,7 +121,7 @@ class ModelPathResolverTest {
             activeModelPath = null,
             shelfPath = null,
             specFile = spec,
-            specSizeBytes = oneGiB,
+            specSizeBytes = modelBytes,
             importedDir = null,
         )
 
@@ -136,7 +136,7 @@ class ModelPathResolverTest {
             activeModelPath = null,
             shelfPath = null,
             specFile = null,
-            specSizeBytes = oneGiB,
+            specSizeBytes = modelBytes,
             importedDir = null,
         )
 
@@ -151,7 +151,7 @@ class ModelPathResolverTest {
             activeModelPath = null,
             shelfPath = null,
             specFile = ghost,
-            specSizeBytes = oneGiB,
+            specSizeBytes = modelBytes,
             importedDir = null,
         )
 
@@ -169,7 +169,7 @@ class ModelPathResolverTest {
             activeModelPath = null,
             shelfPath = null,
             specFile = null,
-            specSizeBytes = oneGiB,
+            specSizeBytes = modelBytes,
             importedDir = imported,
         )
 
@@ -186,7 +186,7 @@ class ModelPathResolverTest {
             activeModelPath = null,
             shelfPath = null,
             specFile = null,
-            specSizeBytes = oneGiB,
+            specSizeBytes = modelBytes,
             importedDir = imported,
         )
 
@@ -202,7 +202,7 @@ class ModelPathResolverTest {
             activeModelPath = null,
             shelfPath = null,
             specFile = null,
-            specSizeBytes = oneGiB,
+            specSizeBytes = modelBytes,
             importedDir = imported,
         )
 

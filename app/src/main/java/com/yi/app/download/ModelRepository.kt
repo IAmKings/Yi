@@ -26,12 +26,12 @@ data class InstalledModel(
 /** A downloadable model entry (mirrors the HF repo metadata). */
 data class ModelSpec(
     val id: String,
-    val repo: String = "tencent/Hy-MT2-1.8B-1.25Bit-GGUF",
-    val revision: String = "9df5c824a00a744fb0512a29c640466f4d97dfb0",
-    val fileName: String = "Hy-MT2-1.8B-1.25Bit.gguf",
-    val sizeBytes: Long = 461_860_800L,
+    val repo: String = "AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF",
+    val revision: String = "469fb4f878f01d88f600eefc38de71b4f527ebca",
+    val fileName: String = "Hy-MT3-1.8B-1.25bit.gguf",
+    val sizeBytes: Long = 461_860_960L,
     // HF LFS oid of the file at `revision` — verified after download.
-    val sha256: String = "cc497fe8f033b52b3b8b00a7669e9661435432f9d4cd43f7ed24400c01507a93",
+    val sha256: String = "ee49647762285b7febad4cfa91b00ad0dcce08de7adc4e4645acb2740cf326cf",
 ) {
     /** Base URL — huggingface.co, overridable to a mirror (e.g. hf-mirror.com). */
     fun baseUrl(host: String = "huggingface.co") = "https://$host/$repo/resolve/$revision"
@@ -39,12 +39,12 @@ data class ModelSpec(
 }
 
 object Models {
-    /** The primary deliverable: Hy-MT2 1.8B @ 1.25-bit (440MB). */
-    val HY_MT2_1_8B_1_25BIT = ModelSpec(
-        id = "hymt2_1_8b_1_25bit",
+    /** The primary deliverable: Hy-MT3 1.8B @ 1.25-bit (440.5MB). */
+    val HY_MT3_1_8B_1_25BIT = ModelSpec(
+        id = "hymt3_1_8b_1_25bit",
     )
 
-    val ALL = listOf(HY_MT2_1_8B_1_25BIT)
+    val ALL = listOf(HY_MT3_1_8B_1_25BIT)
     fun byId(id: String) = ALL.firstOrNull { it.id == id }
 }
 

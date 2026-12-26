@@ -2,6 +2,7 @@
 
 推理引擎是 [llama.kt](https://github.com/hokanosekai/llama.kt)（底层 llama.cpp）。
 这一页记录为跑通 1.25-bit 权重而做的五件事，都是「不这么做就跑不起来」的那种。
+现役 Hy-MT3 的 1.25bit GGUF 换号到 type 44，靠补丁 0006 归一，见第 1 节与文末清单。
 
 ## 1. STQ1_0 内核（ggml type id 42）
 
@@ -13,6 +14,10 @@
 - `LM_GGML_TYPE_STQ1_0 = 42`（vendored llama.cpp 无 `GGML_TYPE_Q2_0`，42 正好是
   空槽，与 AngelSlim GGUF 里的张量 type id 42 对齐）、TYPE_COUNT 43、
   `LLAMA_FTYPE_MOSTLY_STQ1_0 = 42`；
+- 现役 `AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF` 用的是 PR #22836 合回上游 master 后的
+  编号：上游已占 42（Q2_0）、43（F8_E4M3），所以它的 STQ1_0 张量声明为 type **44**、
+  `general.file_type=43`。补丁 0006 在 `file_type==43 && arch=="hunyuan-dense"` 时把
+  44 归一为 `STQ1_0`（`gguf.cpp` 范围检查之前 + `llama-model-loader.cpp` 各一处）；
 - block 布局（ggml-common.h）/ 码本（quantize + dequantize）/ CPU vec_dot
   （ARM NEON 内核 + arch-fallback 兜底）/ llama-model-loader ftype。
 - 桌面验证（Mac）：与 vendored 同源代码跑 `llama-cli`，
@@ -58,6 +63,7 @@ tg 仅 ~9 tok/s，比 CPU 慢 2–3 倍 —— UMA 设备上 dense 模型 CPU �
 | `0003-stq1_0-support.patch` | STQ1_0 量化类型（移植 PR #22836） |
 | `0004-stq1_0-v2-type40-alias.patch` | v2 类型号 40 → 42（loader 层） |
 | `0005-stq1_0-v2-type40-alias-gguf.patch` | v2 类型号 40 → 42（gguf 解析层，真正生效的那个） |
+| `0006-stq1_0-hymt3-type44-alias.patch` | Hy-MT3 类型号 44 → 42（gguf 解析层 + loader 层） |
 
 补丁在 `bootstrap.sh` 里应用，且断言必须能干净打上 —— 源码漂移时会直接报错而不是
 静默跳过。改完 cpp 一定要写成 patch 文件，因为 bootstrap 会重新生成 `src/main/cpp`。

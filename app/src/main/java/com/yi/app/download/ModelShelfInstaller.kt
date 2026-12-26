@@ -22,17 +22,17 @@ import com.modelshelf.sdk.ModelLibrarySdk
  * 已用其测试黄金值对拍过。
  */
 object YiModel {
-    const val ID = "hy-mt2-1.8b-1.25bit"
+    const val ID = "hy-mt3-1.8b-1.25bit"
 
     /** 语义版本；更换 tokenizer 或推理契约时才递增，换权重不用。 */
     const val COMPAT_VERSION = 1
 
-    /** Hy-MT2-1.8B-1.25bit-v2.gguf（461,860,800 B）。 */
-    const val PACKAGE_DIGEST = "a53bbbef38cb0ecc02d6611a09a385d206498a8eff83de9d99bc8413545e298f"
+    /** Hy-MT3-1.8B-1.25bit.gguf（461,860,960 B，AngelSlim 官方 QAT 版）。 */
+    const val PACKAGE_DIGEST = "2577295f493454fa6811abe83e4b71833bb8f453d389488d9c3226a9d490e154"
 
-    const val ENTRY = "Hy-MT2-1.8B-1.25Bit.gguf"
+    const val ENTRY = "Hy-MT3-1.8B-1.25bit.gguf"
 
-    const val SIZE_BYTES = 461_860_800L
+    const val SIZE_BYTES = 461_860_960L
 
     /** 默认清单（每一项的 `urls` 里 ModelScope 在最前），随 Release 一起发布。 */
     // 清单必须走可达的地址：github.com 本体能连通，但 release 资产会 302 到
