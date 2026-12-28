@@ -6,6 +6,15 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- 模型通道注册表 `models/registry.json` 与校验脚本 `scripts/check-model-channels.py`：
+  把清单地址（如已冻结的 `models-v1`）、模型代际、受支持 App tag（`v0.3.4`）及其
+  contentId 绑定为唯一事实来源；脚本核对 App 常量、仓库清单与 GitHub Release 两份
+  线上清单（含 hf-first 派生），失败退出 1。CI 新增 `Check model channels` 步骤
+  （checkout `fetch-depth: 0`），PR/push 均执行。流程说明见
+  [docs/model-channels.md](docs/model-channels.md)。
+
 ## [0.3.4] - 2026-12-26
 
 ### Added

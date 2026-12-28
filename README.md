@@ -134,6 +134,7 @@ docs/           # 深度技术文档
 | 文档 | 讲什么 |
 | --- | --- |
 | [模型存放位置](docs/model-storage.md) | 三档存储怎么选、零拷贝怎么成立、三档的实测数据 |
+| [模型通道与版本对应](docs/model-channels.md) | 清单地址为什么不能原地换、`registry.json` 与 CI 校验流程 |
 | [llama.kt 集成](docs/llama-kt.md) | 补丁清单、bootstrap 断点修复、Vulkan UMA、版本宏 |
 | [调参与调试](docs/tuning-and-debug.md) | 推理参数、性能剖析、`am start` 注入、常见故障 |
 | [v2 权重为什么还没启用](docs/v2-weight.md) | 类型号 40 碰撞、反量化不等价的完整取证 |
@@ -149,6 +150,9 @@ docs/           # 深度技术文档
 - **国外优先**：huggingface.co → ModelScope → hf-mirror
 
 首选源不通会自动换下一个，所以这个开关只影响速度，不影响成败。
+
+清单地址与模型代际、受支持 App 版本一一对应的约定和 CI 校验，见
+[模型通道与版本对应](docs/model-channels.md)。
 
 ## License
 
